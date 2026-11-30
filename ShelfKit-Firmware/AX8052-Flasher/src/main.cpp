@@ -244,6 +244,57 @@ static void cmd_bridge(void) {
   cmd_relay();
 }
 
+// Decisive diagnostic: reset into the bootloader, run the app via 'R', switch
+// to 115200 immediately (no settle gap, so we catch the boot banner), then dump
+// the app's raw output as printable + a byte count, and hex-dump the P and V
+// replies. Tells us whether the app is up, at what baud, and whether it answers.
+static void dump_stream(uint32_t ms, const char* label) {
+  uint32_t t1 = millis();
+  int cnt = 0;
+  Serial.print(label);
+  while (millis() - t1 < ms) {
+    while (Serial1.available()) {
+      int c = Serial1.read();
+      Serial.write(c >= 32 && c < 127 ? (char)c : '.');
+      cnt++;
+    }
+    delay(1);
+  }
+  Serial.printf("\n  %s: %d bytes\n", label, cnt);
+}
+
+static void hex_reply(uint32_t ms, const char* label) {
+  uint32_t t1 = millis();
+  int cnt = 0;
+  Serial.printf("  %s:", label);
+  while (millis() - t1 < ms) {
+    while (Serial1.available()) {
+      int c = Serial1.read();
+      Serial.printf(" %02X", (unsigned)c);
+      cnt++;
+    }
+    delay(1);
+  }
+  Serial.printf("  (%d bytes)\n", cnt);
+}
+
+static void cmd_diag(void) {
+  ax_release_debug_bus();
+  ax_uart_boot_dance();          // proven dance: reset-settle, BOOT low -> bootloader
+  Serial1.begin(38400, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  Serial.println("diag: [A] boot, no input (8s):");
+  dump_stream(8000, "A");
+  Serial1.write('?');
+  Serial1.flush();
+  dump_stream(2500, "B?");
+  Serial1.write('R');
+  Serial1.flush();
+  Serial.println("diag: [C] after R (8s):");
+  dump_stream(8000, "C");
+  Serial1.end();
+  Serial.println("diag: done");
+}
+
 static void cmd_wire(int pin) {
   uint8_t self[2];
   uint8_t fall[96];
@@ -786,6 +837,10 @@ static void handle_line(char* line) {
   }
   if (strcmp(cmd, "relay") == 0) {
     cmd_relay();
+    return;
+  }
+  if (strcmp(cmd, "diag") == 0) {
+    cmd_diag();
     return;
   }
   Serial.println("unknown, help");
