@@ -511,6 +511,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
     if (n > kTransferChunk) n = kTransferChunk;
     int attempt = 0;
     int ok = 0;
+    unsigned long t_blk = millis();
     while (attempt < kMaxChunkRetries && !ok) {
       attempt++;
       ok = 1;
@@ -529,6 +530,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
           ax_leave_debug();
           return;
         }
+        unsigned long t_run = millis();
         if (!ops.empty()) {
           ran = ax_run(ops);
           if (!(ran.ok && take_code_bytes(ran.replies.empty() ? 0 : &ran.replies[0],
@@ -536,6 +538,10 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
             ok = 0;
             break;
           }
+        }
+        if (attempt > 1) {
+          Serial.printf("  %04X a%d run=%lums\n", (unsigned)(addr + off), attempt,
+                        (unsigned long)(millis() - t_run));
         }
         h += hn;
       }
@@ -546,12 +552,19 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
       }
       // A retry means the bit-bang append or its readback failed; log the exact
       // address and which half (h) so a slow/stuck block can be pinned down.
+      unsigned long t_pre = millis();
       Serial.printf("wr retry %04X a%d\n", (unsigned)(addr + off), attempt);
       if (!resync_link("write")) {
         Serial.printf("write fail at %04X: re-sync lost\n", (unsigned)(addr + off));
         break;
       }
+      Serial.printf("  %04X resync=%lums\n", (unsigned)(addr + off),
+                    (unsigned long)(millis() - t_pre));
       delay(5 + (attempt < 4 ? attempt : 4));
+    }
+    if (millis() - t_blk > 2000) {
+      Serial.printf("  blk %04X total=%lums a=%d\n", (unsigned)(addr + off),
+                    (unsigned long)(millis() - t_blk), attempt);
     }
     if (!ok) {
       ax_leave_debug();
