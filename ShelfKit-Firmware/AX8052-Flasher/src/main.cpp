@@ -494,6 +494,12 @@ static int parse_hex_bytes(const char* text, uint8_t* out, int cap, int* nout) {
   return n > 0;
 }
 
+// Set after a verified write so the next write skips the 15000-clock resync
+// re-enter (the chip stays halted+unlocked in debug between blocks). Cleared by
+// any non-write command (which does its own connect), so a fresh flash always
+// starts with a full connect. This is the whole per-block speedup.
+static int g_write_hold = 0;
+
 static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
   uint32_t off;
   if ((addr & 1u) || (len & 1u) || len == 0) {
@@ -504,8 +510,12 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
     Serial.println("calibration page");
     return;
   }
-  ConnectSession session(g_key);
-  if (!connect_for_access(&session, "write")) return;
+  // First (or post-release) write does the full connect+resync; held writes skip
+  // it because the chip is still in debug from the previous verified block.
+  if (!g_write_hold) {
+    ConnectSession session(g_key);
+    if (!connect_for_access(&session, "write")) return;
+  }
   for (off = 0; off < len;) {
     uint32_t n = len - off;
     if (n > kTransferChunk) n = kTransferChunk;
@@ -570,13 +580,18 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
                     (unsigned long)(millis() - t_blk), attempt);
     }
     if (!ok) {
+      g_write_hold = 0;
       ax_leave_debug();
       return;
     }
     off += n;
   }
   Serial.printf("write ok %04X %u\n", addr, (unsigned)len);
-  ax_leave_debug();
+  // On success keep debug asserted and hold the unlock so the next block skips
+  // the 15000-clock resync re-enter (ax_enter_debug would pulse reset and lose
+  // the halted state). A 'release' or any non-write command drops the hold and
+  // leaves debug cleanly.
+  g_write_hold = 1;
 }
 
 static int run_acked(const std::vector<Op>& ops) {
@@ -735,6 +750,10 @@ static void handle_line(char* line) {
     while (*line && *line != ' ' && *line != '\t') line++;
     *line = 0;
   }
+
+  // Only a write may follow a held write without a reconnect; anything else
+  // (verify read, steps, erase, ...) forces a clean connect on the next write.
+  if (strcmp(cmd, "write") != 0) g_write_hold = 0;
 
   if (strcmp(cmd, "help") == 0) {
     print_help();
