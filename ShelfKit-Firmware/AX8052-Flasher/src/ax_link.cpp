@@ -7,6 +7,10 @@
 #include "ax_pins.h"
 #include "soc/gpio_reg.h"
 
+// Force the per-bit helpers inline: this loop runs tens of millions of times and
+// a call/return per bit costs real seconds at the wall clock.
+#define AX_HOT inline __attribute__((always_inline))
+
 // delayMicroseconds() calls esp_timer_get_time() in a loop; at 2-4 us that
 // costs more than the delay itself and dominated flashboot. Count CPU cycles
 // instead. Derive the count from the *runtime* CPU clock, not the F_CPU
@@ -15,7 +19,7 @@
 // reports the actual rate, so 2 us is really 2 us here.
 static uint32_t g_half_cycles = 0;
 
-static inline uint32_t half_cycles(void) {
+static AX_HOT uint32_t half_cycles(void) {
   if (g_half_cycles == 0) {
     uint32_t mhz = (uint32_t)getCpuFrequencyMhz();
     if (mhz == 0) mhz = (uint32_t)(F_CPU / 1000000U);
@@ -24,7 +28,7 @@ static inline uint32_t half_cycles(void) {
   return g_half_cycles;
 }
 
-static inline void half_delay(void) {
+static AX_HOT void half_delay(void) {
   uint32_t cycles = half_cycles();
   uint32_t start = (uint32_t)XTHAL_GET_CCOUNT();
   while ((uint32_t)XTHAL_GET_CCOUNT() - start < cycles) {
@@ -54,8 +58,8 @@ static void calibrate_half(void) {
   }
 }
 
-static uint8_t read_bit(int pin);
-static inline void gpio_fast_write(int pin, int high);
+static AX_HOT uint8_t read_bit(int pin);
+static AX_HOT void gpio_fast_write(int pin, int high);
 
 // Keep the DATA line in OUTPUT_OPEN_DRAIN for the whole operation instead of
 // switching INPUT_PULLUP<->OUTPUT per byte/sample. pinMode() on ESP32 is a
@@ -67,7 +71,7 @@ static inline void gpio_fast_write(int pin, int high);
 enum { kDataUnknown = 0, kDataDrive = 1, kDataRelease = 2 };
 static int g_data_mode = kDataUnknown;
 
-static inline void data_set_drive(void) {
+static AX_HOT void data_set_drive(void) {
   if (g_data_mode == kDataDrive) return;
   pinMode(kPinDataIn, OUTPUT_OPEN_DRAIN);
   gpio_pullup_en((gpio_num_t)kPinDataIn);
@@ -77,7 +81,7 @@ static inline void data_set_drive(void) {
 
 // High-Z (released) while keeping the open-drain mode: the chip can drive the
 // line and read_bit() sees it.
-static inline void data_set_release(void) {
+static AX_HOT void data_set_release(void) {
   data_set_drive();
   gpio_fast_write(kPinDataIn, 1);
 }
@@ -89,7 +93,7 @@ void ax_trace_bind(AxTrace* trace) { g_trace = trace; }
 // Direct GPIO writes for the bit-bang. digitalWrite()/pinMode() per bit were
 // most of the 66 s flashboot: the wire timing stays the same, only the CPU
 // overhead around it goes away.
-static inline void gpio_fast_write(int pin, int high) {
+static AX_HOT void gpio_fast_write(int pin, int high) {
   if (pin < 0 || pin > 31) {
     digitalWrite(pin, high ? HIGH : LOW);
     return;
@@ -113,11 +117,11 @@ static void note_clock(int level) {
   if (read_bit(kPinDataIn) == 0) g_trace->data_low++;
 }
 
-static void clock_high(void) {
+static AX_HOT void clock_high(void) {
   gpio_fast_write(kPinClk, 1);
   if (g_trace) note_clock(1);
 }
-static void clock_low(void) {
+static AX_HOT void clock_low(void) {
   gpio_fast_write(kPinClk, 0);
   if (g_trace) note_clock(0);
 }
@@ -134,7 +138,7 @@ static void set_oe_released(int release) {
 static void od_level(int pin, int high);
 static void od_frame(int pin, uint8_t byte);
 
-static uint8_t read_bit(int pin) {
+static AX_HOT uint8_t read_bit(int pin) {
   // A register read is several times cheaper than digitalRead(), which matters
   // because the sample path reads the line once per debug clock.
   if (pin >= 0 && pin <= 31) {

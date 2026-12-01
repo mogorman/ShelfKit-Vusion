@@ -403,6 +403,14 @@ def program(port, addr, data, steps, retries=3, per_block=False):
         expect(port, "steps %X" % steps, 40, "pc ", steps + 1)
 
 
+def _write_split(reply):
+    """The firmware's own t=/bb= from the 'write ok' line, as a suffix."""
+    match = re.search(r"t=(\d+) bb=(\d+)", reply or "")
+    if not match:
+        return ""
+    return " [firmware %sms, bit-bang %sms]" % (match.group(1), match.group(2))
+
+
 def flashboot(port, retries=3):
     """Flash the bootloader embedded in the ESP32 -- no image over serial.
 
@@ -418,11 +426,11 @@ def flashboot(port, retries=3):
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
     t = time.monotonic()
-    expect_retry(port, "flashboot", 120, "write ok", retries=retries, stats=stats)
+    reply = expect_retry(port, "flashboot", 120, "write ok", retries=retries, stats=stats)
     boot_s = time.monotonic() - t
     print("bootloader flashed (embedded in ESP32, no serial data, word-verified by firmware)")
-    print("flash timing: erase %.2fs | unlock %.2fs | flashboot %.2fs | retries %d"
-          % (erase_s, unlock_s, boot_s, stats["retries"]))
+    print("flash timing: erase %.2fs | unlock %.2fs | flashboot %.2fs | retries %d%s"
+          % (erase_s, unlock_s, boot_s, stats["retries"], _write_split(reply)))
 
 
 def flashtag(port, retries=3):
@@ -441,11 +449,11 @@ def flashtag(port, retries=3):
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
     t = time.monotonic()
-    expect_retry(port, "flashtag", 120, "write ok", retries=retries, stats=stats)
+    reply = expect_retry(port, "flashtag", 120, "write ok", retries=retries, stats=stats)
     tag_s = time.monotonic() - t
     print("tag flashed (bootloader+tag embedded in ESP32, no serial data, word-verified by firmware)")
-    print("flash timing: erase %.2fs | unlock %.2fs | flashtag %.2fs | retries %d"
-          % (erase_s, unlock_s, tag_s, stats["retries"]))
+    print("flash timing: erase %.2fs | unlock %.2fs | flashtag %.2fs | retries %d%s"
+          % (erase_s, unlock_s, tag_s, stats["retries"], _write_split(reply)))
 
 
 def _relay_enter(port):
