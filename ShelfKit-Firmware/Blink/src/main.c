@@ -2,30 +2,23 @@
  * @file main.c
  * @brief Panel bring-up: settle the e-paper fully red, then black, then blank.
  *
- * Verifies the display can be driven and forces each colour in with repeated
- * full refreshes. Sequence, looping:
+ * The panel is driven but stays dark and never clears, so the blue LED now
+ * reports the result of each refresh (serial is unplugged, so the LED is the
+ * only output):
  *
- *   clear once, then flash red several times   -> completely red
- *   clear once, then flash black several times -> completely black
- *   flash clear several times                  -> completely blank
+ *   1 blink  = EPD_BUSY_NONE    - the panel never reacted (no power/reset/wiring)
+ *   2 blinks = EPD_BUSY_DONE    - the refresh really ran
+ *   3 blinks = EPD_BUSY_TIMEOUT - BUSY was still active when the wait expired
  *
- * Each refresh runs the tag's full image lifecycle AND a hard power-on reset:
+ * Sequence, looping: clear then flash red several times (completely red), clear
+ * then flash black several times (completely black), then flash blank several
+ * times (completely blank). Each refresh runs a hard power-on reset:
+ * RST low, rail (PA5/U4) off ~1 s, rail on with RST still held, RST released,
+ * settle, epd_open() (init + power on), fill + refresh, power off, rail off.
  *
- *   RST held low, panel rail (PA5 / U4) off ~1 s to fully discharge,
- *   rail on with RST still in reset, then RST released and settled,
- *   epd_open() (init + power on), fill both planes + refresh,
- *   epd_sleep() (power off / deep sleep), rail off.
- *
- * Just initialising once and re-issuing data + 0x12 only takes the first
- * refresh; the IL0373 ignores later updates without a fresh reset/power-on.
- *
- * No radio and no UART in this build: PB5 is the panel's RST *and* the host
- * UART RX on this board (signal-list.md). With the UART off PB5 is free - but
- * if the ESP32 flasher is still relaying, its TX drives PB5 high and fights the
- * reset, so replug the ESP32 (or power the board on its own) when testing.
- *
- * Each refresh is ~15 s; the blue LED (PB7) toggles once per refresh as a
- * liveness mark that does not depend on the panel.
+ * No radio and no UART here: PB5 is both the panel RST and the host UART RX on
+ * this board, so the UART lines must be off (or the ESP32 replugged) for the
+ * reset to reach the panel.
  */
 #include <ax8052f143.h>
 #include <libmftypes.h>
@@ -37,8 +30,34 @@
 
 #define REPEATS  3u      /* extra full refreshes per colour after the clear */
 
-/* Hard power-on reset: RST low, supply off long enough to discharge, supply on
- * with RST still asserted, then release and settle. */
+static void wait_ms(uint16_t ms)
+{
+    while (ms--)
+        delay(1000);      /* libmf delay(): ~1 ms at the ~20 MHz FRC */
+}
+
+static void led(int on)
+{
+    if (on)
+        PORTB |= 0x80;
+    else
+        PORTB &= (uint8_t)~0x80;
+}
+
+/* Report an EPD_BUSY_* code as (code+1) short blinks, then a pause. */
+static void led_code(uint8_t code)
+{
+    uint8_t k;
+
+    for (k = 0; k <= code; k++) {
+        led(1);
+        wait_ms(150);
+        led(0);
+        wait_ms(250);
+    }
+    wait_ms(800);
+}
+
 static void hard_reset(void)
 {
     uint16_t i;
@@ -52,20 +71,21 @@ static void hard_reset(void)
     for (i = 0; i < 150; i++)        /* ~150 ms powered + reset */
         delay(1000);
     EPD_RST = 1;                     /* release reset */
-    for (i = 0; i < 150; i++)        /* let it settle before init */
+    for (i = 0; i < 150; i++)
         delay(1000);
 }
 
 static void draw(uint8_t bw, uint8_t red)
 {
-    PORTB ^= 0x80;                   /* heartbeat: one toggle per refresh */
+    uint8_t st;
 
     hard_reset();
     spi_init();
     epd_open();                      /* RST pulse + IL0373 init + power on */
-    epd_clear(bw, red);              /* both planes + 0x12 refresh, waits for BUSY */
+    st = epd_clear(bw, red);         /* both planes + 0x12 refresh, waits BUSY */
     epd_sleep();                     /* power off + deep sleep */
     pwr_off();                       /* rail off */
+    led_code(st);
 }
 
 void main(void)
@@ -74,6 +94,8 @@ void main(void)
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
+    DIRB |= 0x80;                /* blue LED output */
+    led(0);
 
     for (;;) {
         /* Completely red: clear, then drive red in with repeated refreshes. */
