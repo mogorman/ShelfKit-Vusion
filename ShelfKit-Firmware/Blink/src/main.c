@@ -12,9 +12,9 @@
  *
  * Sequence, looping: clear then flash red several times (completely red), clear
  * then flash black several times (completely black), then flash blank several
- * times (completely blank). Each refresh runs a hard power-on reset:
- * RST low, rail (PA5/U4) off ~1 s, rail on with RST still held, RST released,
- * settle, epd_open() (init + power on), fill + refresh, power off, rail off.
+ * times (completely blank). Each update follows the tag's proven per-image path
+ * (img_rx.c): rail on, ~100 ms ramp, epd_open() (one RST pulse + init + power
+ * on), fill both planes + 0x12 refresh, epd_sleep(), rail off.
  *
  * No radio and no UART here: PB5 is both the panel RST and the host UART RX on
  * this board, so the UART lines must be off (or the ESP32 replugged) for the
@@ -58,28 +58,17 @@ static void led_code(uint8_t code)
     wait_ms(800);
 }
 
-static void hard_reset(void)
-{
-    uint16_t i;
-
-    DIRB |= 0x20;                    /* PB5 = RST, output */
-    EPD_RST = 0;                     /* assert reset */
-    pwr_init();                      /* panel rail off */
-    for (i = 0; i < 1000; i++)       /* ~1 s unpowered */
-        delay(1000);
-    pwr_on();                        /* rail on, still held in reset */
-    for (i = 0; i < 150; i++)        /* ~150 ms powered + reset */
-        delay(1000);
-    EPD_RST = 1;                     /* release reset */
-    for (i = 0; i < 150; i++)
-        delay(1000);
-}
-
+/* One panel update, exactly as the tag does it in img_rx.c + epd.c: power the
+ * rail, let it ramp, init (epd_open does the single RST pulse and the IL0373
+ * power-on/power-up commands), fill both planes, refresh, sleep, cut the rail.
+ * Do NOT add an extra reset or hold RST during power-up - the tag does neither. */
 static void draw(uint8_t bw, uint8_t red)
 {
     uint8_t st;
 
-    hard_reset();
+    pwr_init();                      /* PA5 output, driven off */
+    pwr_on();                        /* rail on (low) */
+    wait_ms(100);                    /* let the rail ramp before the reset */
     spi_init();
     epd_open();                      /* RST pulse + IL0373 init + power on */
     st = epd_clear(bw, red);         /* both planes + 0x12 refresh, waits BUSY */
