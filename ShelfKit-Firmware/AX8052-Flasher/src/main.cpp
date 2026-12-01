@@ -5,6 +5,7 @@
 
 #include "ax_link.h"
 #include "ax_pins.h"
+#include "bootloader_image.h"
 
 static uint8_t g_key[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -35,6 +36,7 @@ static void print_help(void) {
   Serial.println("write <addr> <hex> program words, even address, max 128 bytes, below FC00");
   Serial.println("xfer <off> <hex>   stage image bytes into the bulk buffer (no flash)");
   Serial.println("commit <addr>      write the staged image in one session, below FC00");
+  Serial.println("flashboot          flash the built-in bootloader (no serial data)");
   Serial.println("erase              opcode 0x54 once, then poll for 0x01");
   Serial.println("pc                 read the program counter");
   Serial.println("reset              CPU reset, stays halted");
@@ -622,6 +624,21 @@ static void cmd_commit(uint16_t addr) {
   g_image_len = 0;
 }
 
+// Flash the embedded bootloader with no serial data transfer: stage the built-in
+// array, then commit it in one session. The host still does erase + unlock first.
+static void cmd_flashboot(void) {
+  if (g_bootloader_image_len == 0 ||
+      (uint32_t)g_bootloader_image_addr + g_bootloader_image_len > kCalibStart) {
+    Serial.println("bad embedded bootloader");
+    return;
+  }
+  memcpy(g_image, g_bootloader_image, g_bootloader_image_len);
+  g_image_len = g_bootloader_image_len;
+  Serial.printf("flashboot %u bytes @ %04X\n", (unsigned)g_bootloader_image_len,
+                (unsigned)g_bootloader_image_addr);
+  cmd_commit(g_bootloader_image_addr);
+}
+
 static int run_acked(const std::vector<Op>& ops) {
   RunOps ran = ax_run(ops);
   if (!ran.ok || !take_ack(ran.replies.empty() ? 0 : &ran.replies[0], (int)ran.replies.size())) {
@@ -843,6 +860,10 @@ static void handle_line(char* line) {
     cmd_commit((uint16_t)a);
     return;
   }
+  if (strcmp(cmd, "flashboot") == 0) {
+    cmd_flashboot();
+    return;
+  }
   if (strcmp(cmd, "trace") == 0) {
     cmd_trace();
     return;
@@ -926,7 +947,7 @@ void setup(void) {
   Serial.begin(115200);
   ax_pins_begin();
   delay(200);
-  Serial.println("AX8052 Flasher build 20261201-bulk");
+  Serial.println("AX8052 Flasher build 20261201-flashboot");
   print_help();
   print_pins();
 }

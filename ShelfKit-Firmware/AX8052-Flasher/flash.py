@@ -368,6 +368,28 @@ def program(port, addr, data, steps, retries=3):
         expect(port, "steps %X" % steps, 40, "pc ", steps + 1)
 
 
+def flashboot(port, retries=3):
+    """Flash the bootloader embedded in the ESP32 -- no image over serial.
+
+    erase -> unlock -> flashboot. The firmware writes its built-in bootloader in
+    one session and read-back-verifies every word itself, so no host image is
+    needed. For a host-verified flash use the normal `flash` command instead.
+    """
+    stats = {"retries": 0}
+    t = time.monotonic()
+    expect_retry(port, "erase", 90, "erase done", retries=retries, stats=stats)
+    erase_s = time.monotonic() - t
+    t = time.monotonic()
+    expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
+    unlock_s = time.monotonic() - t
+    t = time.monotonic()
+    expect_retry(port, "flashboot", 120, "write ok", retries=retries, stats=stats)
+    boot_s = time.monotonic() - t
+    print("bootloader flashed (embedded in ESP32, no serial data, word-verified by firmware)")
+    print("flash timing: erase %.2fs | unlock %.2fs | flashboot %.2fs | retries %d"
+          % (erase_s, unlock_s, boot_s, stats["retries"]))
+
+
 def _relay_enter(port):
     print(">> uart")
     port.write("uart\n")
@@ -532,6 +554,8 @@ def run_command(port, args):
             data = load_image(args.image, args.addr)
             addr = args.addr
         program(port, addr, data, args.steps, retries=getattr(args, "retries", 3))
+    elif cmd == "flashboot":
+        flashboot(port, retries=getattr(args, "retries", 3))
     elif cmd == "erase":
         expect(port, "erase", 90, "erase done")
     elif cmd == "pc":
@@ -605,6 +629,11 @@ def build_parser():
     image.add_argument("--steps", default=0, type=int, help="after a match, step the core 1..16 times")
     image.add_argument("--retries", default=3, type=int,
                        help="re-send a timed-out or failed chunk this many times (default 3)")
+
+    fb = sub.add_parser("flashboot",
+                        help="flash the bootloader built into the ESP32 (no serial data)")
+    fb.add_argument("--retries", default=3, type=int,
+                    help="re-send a timed-out or failed step this many times (default 3)")
 
     uart = sub.add_parser("uart", help="flash a .hex through the UART0 bootloader bridge")
     uart.add_argument("hexfile", help="Intel-hex firmware file")
