@@ -27,9 +27,9 @@
 #include "pwr.h"
 #include "board.h"
 
-/* The one fill to try. On this panel (FF,FF) renders BLACK (the glass got
- * darker), so the BW plane is inverted and the white candidate is (00,FF). */
-#define TEST_BW   0x00
+/* The one fill to try. The official GDEW026Z39 demo's clean is (FF,FF) - the
+ * earlier "darker" reading was the refresh being aborted early, not polarity. */
+#define TEST_BW   0xFF
 #define TEST_RED  0xFF
 
 static void wait_ms(uint16_t ms)

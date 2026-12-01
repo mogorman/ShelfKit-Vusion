@@ -18,6 +18,15 @@
  * No LUT tables are uploaded (OTP LUT), no PWR/PLL/VCM_DC commands -
  * those belong to other IL0373 panels, not the Z39.
  *
+ * Two corrections from the OFFICIAL Good Display GDEW026Z39 Arduino demo
+ * (GDEW026Z39_Arduino_20191126, downloaded from e-paper-display.com):
+ *   - the busy wait sends command 0x71 before every BUSY read - on the
+ *     UC8151 the BUSY pin only (re)asserts after 0x71, without it the wait
+ *     sees nothing and returns NONE;
+ *   - panel setting 0x00 takes a second data byte 0x0d (VCOM to 0V fast);
+ *   - epd_sleep() sets 0x50 = 0xf7 before power off.
+ * The clean fill is (0xff, 0xff) on both planes, as in the demo.
+ *
  * Refresh: 0x10 = black/white plane, 0x13 = red plane (5624 bytes each),
  * 0x12 = refresh. Bit value 0 = ink, 1 = white in both planes.
  */
@@ -68,15 +77,18 @@ static uint8_t epd_cmd_wait(uint8_t cmd, uint16_t start_ms, uint16_t done_ms)
     uint16_t t;
 
     epd_cmd(cmd);
+    epd_delay_ms(100);      /* demo: settle after the command before polling */
     for (t = start_ms; EPD_BUSY == idle; t--) {
         if (!t)
             return EPD_BUSY_NONE;
         delay(1000);
+        epd_cmd(0x71);      /* UC8151: the BUSY pin only updates after 0x71 */
     }
     for (t = done_ms; EPD_BUSY != idle; t--) {
         if (!t)
             return EPD_BUSY_TIMEOUT;
         delay(1000);
+        epd_cmd(0x71);
     }
     return EPD_BUSY_DONE;
 }
@@ -110,9 +122,12 @@ void epd_open(void)
     /* Power on, then wait for the booster */
     (void)epd_cmd_wait(0x04, 300, 2500);
 
-    /* Panel setting: LUT from OTP, BWR format */
+    /* Panel setting: LUT from OTP, BWR format, VCOM to 0V fast. The official
+     * GDEW026Z39 demo sends TWO bytes here (0x0f then 0x0d) - the missing
+     * 0x0d left the panel on default power levels. */
     epd_cmd(0x00);
     epd_data(0x0F);
+    epd_data(0x0D);
 
     /* Resolution: 152 (wide) x 296 (tall) - the proven 3-byte form */
     epd_cmd(0x61);
@@ -148,6 +163,8 @@ void epd_stream_write(const uint8_t __xdata *data, uint8_t len)
 
 void epd_sleep(void)
 {
+    epd_cmd(0x50);                          /* demo: VCOM/data interval before power off */
+    epd_data(0xF7);
     (void)epd_cmd_wait(0x02, 500, 2500);    /* power off */
     epd_cmd(0x07);                          /* deep sleep */
     epd_data(0xA5);
