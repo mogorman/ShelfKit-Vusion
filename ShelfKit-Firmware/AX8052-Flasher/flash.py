@@ -31,7 +31,7 @@ import time
 READ_LINE = re.compile(r"^([0-9A-Fa-f]{4}):((?:\s+[0-9A-Fa-f]{2})+)\s*$")
 HEX_KEY = re.compile(r"^[0-9A-Fa-f]{16}$")
 HEX_BYTES = re.compile(r"^[0-9A-Fa-f]*$")
-CHUNK = 64
+CHUNK = 96
 CALIB = 0xFC00
 SCAN_LINES = 29
 
@@ -312,26 +312,21 @@ def program(port, addr, data, steps, retries=3):
         off += n
     write_s = time.monotonic() - t
 
-    t = time.monotonic(); verify_blocks = 0; verify_max = 0.0
-    off = 0
-    while off < len(data):
-        n = min(CHUNK, len(data) - off)
-        chunk = data[off:off + n]
-        if any(b != 0xFF for b in chunk):  # trust the verified erase for all-FF regions
-            tb = time.monotonic()
-            reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % (addr + off))
-            back = parse_dump(reply)
-            if len(back) != n:
-                raise ValueError("read back %d bytes at %04X, expected %d" % (len(back), addr + off, n))
-            for i in range(n):
-                if back[i] != chunk[i]:
-                    raise ValueError("mismatch at %04X: flash %02X image %02X" % (addr + off + i, back[i], chunk[i]))
-            dt = time.monotonic() - tb
-            if dt > verify_max:
-                verify_max = dt
-            verify_blocks += 1
-        off += n
+    t = time.monotonic()
+    # One read of the whole region: the read line is short (no data) and the
+    # ESP32 sub-chunks large reads internally, so this is reliable and drops the
+    # per-chunk command overhead that made per-block verify slow.
+    last_row = addr + ((len(data) - 1) // 16) * 16
+    reply = expect(port, "read %X %X" % (addr, len(data)), 15 + (len(data) * 8) // 100, "%04X:" % last_row)
+    back = parse_dump(reply)
+    if len(back) != len(data):
+        raise ValueError("read back %d bytes, asked for %d" % (len(back), len(data)))
+    for i in range(len(data)):
+        if back[i] != data[i]:
+            raise ValueError("mismatch at %04X: flash %02X image %02X" % (addr + i, back[i], data[i]))
     verify_s = time.monotonic() - t
+    verify_blocks = 1
+    verify_max = verify_s
 
     print("image matches")
     print("flash timing: unlock %.2fs | program %.2fs (%d blocks, slowest %.2fs) | "
