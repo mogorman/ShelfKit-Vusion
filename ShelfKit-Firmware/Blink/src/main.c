@@ -1,14 +1,15 @@
 /**
  * @file main.c
- * @brief Panel bring-up: sweep the four plane fills, blink which one gives white.
+ * @brief Panel bring-up: clear the e-paper, blink the result on the white LED.
  *
- * A clear is landing BLACK instead of white, so this sweeps the four BW/RED plane
- * combinations and, after each, blinks the combo number (1..4) then the refresh
- * result. Watch which combo turns the glass white; that is the correct blank.
+ * Each loop clears the panel (both planes 0xFF + 0x12 refresh) with the tag's
+ * power-on/init/refresh/sleep sequence, then blinks the refresh result: 1 = BUSY
+ * never moved (panel did not react), 2 = refreshed, 3 = BUSY stuck active.
  *
- * The white LED is PB0 - NOT one of the debug/UART pins (blue=PB7 and green=PB6
- * are the debug CLK/DATA) - so it is a reliable readout even while the ESP32
- * debug rig is attached.
+ * The AX8052 bootloader forces the MCU's XOSC onto PA0/PA1 (the panel D/C and
+ * chip select) every reset, so turn_off_xosc() must run before the panel is
+ * touched or every command is corrupted. The white LED is PB0 - not a
+ * debug/UART pin - so it is a reliable readout while the ESP32 rig is attached.
  *
  * No radio and no UART here: PB5 is both the panel RST and the host UART RX on
  * this board, so the UART must stay off for the reset to reach the panel.
@@ -53,24 +54,19 @@ static uint8_t clear_panel(uint8_t bw, uint8_t red)
     return st;
 }
 
-/* Plane fills to try. A clear that is landing BLACK instead of white means the
- * black/white or red plane polarity is not what the tag images assume, so sweep
- * the four combinations and see which one gives a white screen. */
-static const uint8_t combos[4][2] = {
-    {0xFF, 0xFF},   /* what the tag calls "clean white" */
-    {0x00, 0x00},   /* fully inverted */
-    {0x00, 0xFF},   /* BW inverted, red as-is */
-    {0xFF, 0x00},   /* BW as-is, red inverted */
-};
-
 void main(void)
 {
-    uint8_t n;
     uint8_t k;
     uint8_t st;
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
+
+    /* The AX8052 bootloader forces the MCU's fast XOSC on (OSCFORCERUN bit 2) on
+     * every reset, and that oscillator drives PA0/PA1 - which on this board are
+     * the panel's D/C and chip select. Left running it corrupts every panel
+     * command (no BUSY, glass stays black). The tag calls turn_off_xosc() too. */
+    turn_off_xosc();
 
     /* Park the on-die AX5043 off the shared SPI bus. The panel, flash, NFC and
      * radio share one SPI master; shelfhw_init() drives the radio's chip select
@@ -87,25 +83,17 @@ void main(void)
     led(0);
 
     for (;;) {
-        for (n = 0; n < 4; n++) {
-            st = clear_panel(combos[n][0], combos[n][1]);
-            /* First group: which combo (n+1 blinks, 1..4).
-             * Then a pause, then the result (st+1 blinks): 1 = NONE, 2 = DONE,
-             * 3 = TIMEOUT. Watch which combo turns the glass white. */
-            for (k = 0; k <= n; k++) {
-                led(1);
-                wait_ms(200);
-                led(0);
-                wait_ms(300);
-            }
-            wait_ms(1200);
-            for (k = 0; k <= st; k++) {
-                led(1);
-                wait_ms(200);
-                led(0);
-                wait_ms(300);
-            }
-            wait_ms(3000);      /* long pause to look at the panel */
+        st = clear_panel(0xFF, 0xFF);
+        /* Report the refresh result on the white LED: (st+1) blinks.
+         *   1 blink  = EPD_BUSY_NONE    - panel never reacted
+         *   2 blinks = EPD_BUSY_DONE    - the refresh really ran
+         *   3 blinks = EPD_BUSY_TIMEOUT - BUSY stayed active until the ceiling */
+        for (k = 0; k <= st; k++) {
+            led(1);
+            wait_ms(200);
+            led(0);
+            wait_ms(400);
         }
+        wait_ms(1500);
     }
 }
