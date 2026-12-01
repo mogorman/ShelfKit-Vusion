@@ -120,6 +120,7 @@ void epd_open(void)
     /* Panel setting: LUT from OTP, BWR format */
     epd_cmd(0x00);
     epd_data(0x0F);
+    epd_data(0x0D);     /* VCOM to 0V fast - the demo sends this second byte */
 
     /* Resolution: 152 (wide) x 296 (tall) - the proven 3-byte form */
     epd_cmd(0x61);
@@ -155,6 +156,8 @@ void epd_stream_write(const uint8_t __xdata *data, uint8_t len)
 
 void epd_sleep(void)
 {
+    epd_cmd(0x50);                          /* VCOM/data interval before power off (demo) */
+    epd_data(0xF7);
     (void)epd_cmd_wait(0x02, 500, 2500);    /* power off */
     epd_cmd(0x07);                          /* deep sleep */
     epd_data(0xA5);
