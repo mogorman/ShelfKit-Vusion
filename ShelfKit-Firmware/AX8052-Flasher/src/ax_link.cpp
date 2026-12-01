@@ -40,15 +40,10 @@ static void calibrate_half(void) {
   static bool calibrated = false;
   if (calibrated) return;
   calibrated = true;
-  uint32_t cycles = half_cycles();
   uint32_t best = 0;
   for (int trial = 0; trial < 3; trial++) {
     uint32_t t0 = (uint32_t)micros();
-    for (int i = 0; i < 5000; i++) {
-      uint32_t start = (uint32_t)XTHAL_GET_CCOUNT();
-      while ((uint32_t)XTHAL_GET_CCOUNT() - start < cycles) {
-      }
-    }
+    for (int i = 0; i < 5000; i++) half_delay();   // the real call path
     uint32_t dt = (uint32_t)micros() - t0;
     if (best == 0 || dt < best) best = dt;
   }

@@ -643,6 +643,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
     return;
   }
   unsigned long t_cmd = millis();
+  uint32_t bb_us = 0;
   ConnectSession session(g_key);
   if (!connect_for_access(&session, "write")) return;
   for (off = 0; off < len;) {
@@ -670,6 +671,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
           return;
         }
         unsigned long t_run = millis();
+        uint32_t t_bb = (uint32_t)micros();
         if (!ops.empty()) {
           ran = ax_run(ops);
           if (!(ran.ok && take_code_bytes(ran.replies.empty() ? 0 : &ran.replies[0],
@@ -678,6 +680,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
             break;
           }
         }
+        bb_us += (uint32_t)micros() - t_bb;
         // Catch a slow sub-write even when the firmware succeeds on its first
         // attempt (no 'wr retry' line): the 42s block hides inside ax_run or its
         // internal retries, which Python never sees.
@@ -716,9 +719,10 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
   }
   // t= is the firmware's own elapsed time for this block. The host compares it
   // to its wall clock: if the host waits 40s but t~1s, the stall is the USB-CDC
-  // path, not the flash/bit-bang.
-  Serial.printf("write ok %04X %u t=%lu\n", addr, (unsigned)len,
-                (unsigned long)(millis() - t_cmd));
+  // path, not the flash/bit-bang. bb= is the time spent inside ax_run (the
+  // bit-bang itself); t-bb is schedule building and reply checking.
+  Serial.printf("write ok %04X %u t=%lu bb=%lu\n", addr, (unsigned)len,
+                (unsigned long)(millis() - t_cmd), (unsigned long)(bb_us / 1000u));
   ax_leave_debug();
 }
 
@@ -747,6 +751,7 @@ static void cmd_commit(uint16_t addr) {
     Serial.println("commit needs an even address below FC00");
     return;
   }
+  ax_report_clock();   // the half-period actually in use for this write
   cmd_write(addr, g_image, g_image_len);
   g_image_len = 0;
 }
