@@ -5,8 +5,10 @@
  * Back on the plain bootloader clock (flash_apply_calibration + CLKCON=0 +
  * turn_off_xosc) - that was the setup that actually moved the panel; the
  * free-run and crystal-slaved FRC experiments regressed it to no BUSY. The panel
- * stays powered once (no per-cycle reset/sleep) and every few seconds one fixed
- * fill is written + refreshed. Change TEST_BW / TEST_RED to walk the four combos:
+ * is brought up once and then NEVER powered off or slept: every build so far
+ * trusted BUSY, got NONE after ~3 s and cut the rail mid-refresh, aborting the
+ * ~15 s waveform (the partial top-edge image). This build holds the rail so the
+ * refresh always completes, and re-clears the white fill every ~23 s.
  *
  *     0xFF, 0xFF   what the tag calls "clean white"
  *     0x00, 0x00   fully inverted
@@ -26,7 +28,7 @@
 #include "board.h"
 
 /* The one fill to try. Change these to walk the four combinations. */
-#define TEST_BW   0x00
+#define TEST_BW   0xFF
 #define TEST_RED  0xFF
 
 static void wait_ms(uint16_t ms)
@@ -83,6 +85,11 @@ void main(void)
     for (;;) {
         st = epd_clear(TEST_BW, TEST_RED);    /* planes + 0x12 refresh */
         blink(st);                            /* 1 NONE, 2 DONE, 3 TIMEOUT */
-        wait_ms(3000);
+        /* No epd_sleep, no pwr_off, ever: every build so far trusted BUSY,
+         * got NONE after ~3 s and powered the panel off mid-waveform, aborting
+         * the ~15 s refresh (partial top-edge image). Leaving the rail on lets
+         * the refresh finish whatever BUSY reports; the next clear starts
+         * >= 20 s later so refreshes never overlap. */
+        wait_ms(20000);
     }
 }
