@@ -607,7 +607,9 @@ def main(argv: list[str] | None = None) -> int:
                                            out_dir, args.version, stem)
                 except SystemExit as exc:
                     print(f"\n!!! could not bundle {stem}: {exc}")
-        for app_target, stem in (("Vusion", "vusion-code"), ("Vusion-Hub", "vusion-hub-code")):
+        for app_target, stem in (("Vusion", "vusion-code"),
+                             ("Vusion-Hub", "vusion-hub-code"),
+                             ("Blink", "blink-code")):
             if app_target in by_target:
                 try:
                     appcode[stem] = app_code(by_target[app_target], out_dir, args.version, stem)
