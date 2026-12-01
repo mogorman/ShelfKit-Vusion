@@ -13,6 +13,7 @@ DTR and RTS stay off so opening the port does not reset the ESP32-S3.
     python flash.py COM5 erase
     python flash.py COM5 setkey FFFFFFFFFFFFFFFF
     python flash.py COM5 pc
+    python flash.py COM5 readpcon
     python flash.py COM5 steps 4
 
 Addresses and lengths on read, dump, and write are hex, as on the console.
@@ -587,6 +588,8 @@ def run_command(port, args):
         expect(port, "erase", 90, "erase done")
     elif cmd == "pc":
         expect(port, "pc", 20, "pc ")
+    elif cmd == "readpcon":
+        expect(port, "pcon", 20, "pcon ")
     elif cmd == "reset":
         expect(port, "reset", 20, "pc ")
     elif cmd == "step":
@@ -678,6 +681,7 @@ def build_parser():
 
     sub.add_parser("erase", help="secure-erase the main flash and the debug key")
     sub.add_parser("pc", help="print the program counter")
+    sub.add_parser("readpcon", help="read PCON (0xA8): WDTRESET/SWRESET status of the last reset")
     sub.add_parser("reset", help="reset the CPU, leave it halted, print the counter")
     sub.add_parser("step", help="execute one instruction and print the counter")
     steps = sub.add_parser("steps", help="reset, then step N times, in one session")

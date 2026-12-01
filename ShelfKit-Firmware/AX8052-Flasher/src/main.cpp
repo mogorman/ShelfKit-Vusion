@@ -39,6 +39,7 @@ static void print_help(void) {
   Serial.println("flashboot          flash the built-in bootloader (no serial data)");
   Serial.println("erase              opcode 0x54 once, then poll for 0x01");
   Serial.println("pc                 read the program counter");
+  Serial.println("pcon               read PCON (0xA8): WDTRESET/SWRESET status of the last reset");
   Serial.println("reset              CPU reset, stays halted");
   Serial.println("step               one instruction, then PC");
   Serial.println("steps <n>          reset, then n steps, hex 1..10");
@@ -669,6 +670,27 @@ static void cmd_pc(void) {
   ax_leave_debug();
 }
 
+// Read PCON (0xA8) while the core is halted: one injected MOV WBTEST,PCON
+// (85 A8 8F) stages it into the WBTEST SFR the link already reports, so the
+// exec reply carries the live value. Diagnostic: bit 5 WDTRESET vs bit 0..3
+// status tells which reset is driving a boot loop. Halts the running app, so it
+// reads the register at the instant of halt.
+static void cmd_pcon(void) {
+  ConnectSession session(g_key);
+  if (!connect_for_access(&session, "pcon")) return;
+  const uint8_t insn[3] = {0x85, 0xA8, 0x8F};
+  std::vector<Op> ops;
+  append_exec(&ops, insn, 3);
+  RunOps ran = ax_run(ops);
+  if (!ran.ok || ran.replies.size() < 2) {
+    Serial.println(ran.error ? ran.error : "pcon reply");
+    ax_leave_debug();
+    return;
+  }
+  Serial.printf("pcon %02X\n", ran.replies[0]);
+  ax_leave_debug();
+}
+
 static void cmd_reset(void) {
   std::vector<Op> ops;
   ConnectSession session(g_key);
@@ -874,6 +896,10 @@ static void handle_line(char* line) {
   }
   if (strcmp(cmd, "pc") == 0) {
     cmd_pc();
+    return;
+  }
+  if (strcmp(cmd, "pcon") == 0) {
+    cmd_pcon();
     return;
   }
   if (strcmp(cmd, "reset") == 0) {
