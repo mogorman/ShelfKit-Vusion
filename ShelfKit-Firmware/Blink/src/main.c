@@ -118,6 +118,10 @@ void main(void)
         spi_init();
         epd_open();
         st = epd_clear(TEST_BW, TEST_RED);    /* planes + 0x12 refresh */
+        /* If BUSY (PB2) is misread, epd_clear returns NONE after ~3 s and we
+         * would power off mid-refresh, aborting the ~15 s waveform (partial
+         * top/edge image). Keep the panel powered long enough regardless. */
+        wait_ms(20000);
         epd_sleep();
         pwr_off();
         blink(st);                            /* 1 NONE, 2 DONE, 3 TIMEOUT */
