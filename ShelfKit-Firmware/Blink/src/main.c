@@ -1,17 +1,24 @@
 /**
  * @file main.c
- * @brief Panel bring-up: cycle the e-paper red -> black -> clear every ~10 s.
+ * @brief Panel bring-up: settle the e-paper fully red, then black, then blank.
  *
- * Verifies the display can be driven at all. No radio and no UART in this
- * build: PB5 is the panel's RST *and* the host UART RX on this board
- * (signal-list.md), so with the UART off PB5 is free and this drives the panel
- * exactly the way the tag's boot demo does - epd_open() pulses PB5 as RST, and
- * the supply rail (PA5 / U4, active low) is power-cycled first as a second
- * reset. If nothing changes on the glass, the panel/RST/rail wiring is the
- * fault, not the firmware (epd_refresh() would report EPD_BUSY_NONE).
+ * Verifies the display can be driven, and drives each colour in with repeated
+ * full refreshes so the ink really settles (one refresh leaves a half-turned
+ * pixel grey). Sequence, looping:
  *
- * The IL0373 refresh takes ~15 s per colour, so each colour is visible for
- * that plus the 10 s hold - one full cycle is about a minute.
+ *   clear once, then flash red several times   -> completely red
+ *   clear once, then flash black several times -> completely black
+ *   flash clear several times                  -> completely blank
+ *
+ * No radio and no UART in this build: PB5 is the panel's RST *and* the host
+ * UART RX on this board (signal-list.md), so with the UART off PB5 is free and
+ * this drives the panel exactly the way the tag's boot demo does - epd_open()
+ * pulses PB5 as RST, and the supply rail (PA5 / U4, active low) is power-cycled
+ * first as a second reset.
+ *
+ * Each IL0373 refresh takes ~15 s, so one colour is ~4 refreshes (~1 min) and a
+ * full red->black->blank cycle is a few minutes. The blue LED (PB7) toggles on
+ * every refresh as a liveness mark that does not depend on the panel.
  */
 #include <ax8052f143.h>
 #include <libmftypes.h>
@@ -20,7 +27,7 @@
 #include "spi.h"
 #include "pwr.h"
 
-#define HOLD_MS  10000u
+#define REPEATS  3u      /* extra full refreshes per colour after the clear */
 
 static void wait_ms(uint16_t ms)
 {
@@ -28,11 +35,12 @@ static void wait_ms(uint16_t ms)
         delay(1000);      /* libmf delay(): ~1 ms at the ~20 MHz FRC */
 }
 
-/* Toggle the blue LED (PB7) once per colour: a liveness mark that does not
- * depend on the panel working. */
-static void beat(void)
+/* One full-plane fill + refresh; toggles the blue LED so there is a sign of
+ * life even if the panel never reacts. */
+static void show(uint8_t bw, uint8_t red)
 {
     PORTB ^= 0x80;
+    epd_clear(bw, red);
 }
 
 void main(void)
@@ -55,16 +63,18 @@ void main(void)
     epd_open();                  /* RST pulse on PB5 + IL0373 init */
 
     for (;;) {
-        beat();
-        epd_clear(0xFF, 0x00);   /* red   */
-        wait_ms(HOLD_MS);
+        /* Completely red: clear, then drive red in with repeated refreshes. */
+        show(0xFF, 0xFF);
+        for (i = 0; i < REPEATS; i++)
+            show(0xFF, 0x00);
 
-        beat();
-        epd_clear(0x00, 0xFF);   /* black */
-        wait_ms(HOLD_MS);
+        /* Completely black. */
+        show(0xFF, 0xFF);
+        for (i = 0; i < REPEATS; i++)
+            show(0x00, 0xFF);
 
-        beat();
-        epd_clear(0xFF, 0xFF);   /* clear / white */
-        wait_ms(HOLD_MS);
+        /* Completely blank: repeated clears. */
+        for (i = 0; i <= REPEATS; i++)
+            show(0xFF, 0xFF);
     }
 }
