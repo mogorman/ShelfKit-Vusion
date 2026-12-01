@@ -501,6 +501,38 @@ def bundle(app_hex: Path, boot_hex: Path, out_dir: Path, version: str | None, st
     return target
 
 
+def app_code(app_hex: Path, out_dir: Path, version: str | None, stem: str) -> Path:
+    """The application without its 0x0000 reset vector.
+
+    Flashed on top of an already-present bootloader: it updates the app code and
+    re-points the bootloader's jump vector at the app entry (0xD7FE, as OTA does),
+    but leaves the 0x0000 reset jump (the bootloader's) alone - so the chip still
+    boots through the bootloader. Use it to refresh the app without re-flashing
+    the bootloader. Flash the -full image first to lay down the bootloader.
+    """
+    app = read_hex(app_hex)
+    if not app:
+        raise SystemExit(f"{app_hex} is empty")
+    if app.get(0) != 0x02:
+        raise SystemExit(f"{app_hex}: the application does not start with a reset jump")
+    entry = (app[1] << 8) | app[2]
+    app = {a: b for a, b in app.items() if a > 2}      # drop 0x0000..0x0002
+    if any(a >= BOOT_BASE for a in app):
+        raise SystemExit(f"{app_hex}: the application runs into the bootloader at 0x{BOOT_BASE:04X}")
+    if APP_VECTOR in app or APP_VECTOR + 1 in app:
+        raise SystemExit(f"the app collides with the jump vector at 0x{APP_VECTOR:04X}")
+
+    cells = dict(app)
+    cells[APP_VECTOR] = entry & 0xFF
+    cells[APP_VECTOR + 1] = entry >> 8
+    target = out_dir / f"{build_stem(stem, version)}.hex"
+    target.write_text(write_hex(cells), encoding="utf-8")
+    print(f"\n=== app without 0x0000 (flash over an existing bootloader) ===")
+    print(f"  {display(target)}  (app 0x0003..0x{max(app):04X}, entry 0x{entry:04X}, "
+          f"vector 0x{APP_VECTOR:04X}; 0x0000 left to the bootloader)")
+    return target
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -565,15 +597,22 @@ def main(argv: list[str] | None = None) -> int:
         write_build_log(stamped, results, args.bump)
 
     bundled = {}
-    if not args.no_bundle and "Bootloader" in chosen:
-        by_target = {row["target"]: row["hex"] for row in results}
+    appcode = {}
+    by_target = {row["target"]: row["hex"] for row in results}
+    if not args.no_bundle:
         for app_target, stem in (("Vusion", "vusion-full"), ("Vusion-Hub", "vusion-hub-full")):
-            if app_target in by_target:
+            if app_target in by_target and "Bootloader" in by_target:
                 try:
                     bundled[stem] = bundle(by_target[app_target], by_target["Bootloader"],
                                            out_dir, args.version, stem)
                 except SystemExit as exc:
                     print(f"\n!!! could not bundle {stem}: {exc}")
+        for app_target, stem in (("Vusion", "vusion-code"), ("Vusion-Hub", "vusion-hub-code")):
+            if app_target in by_target:
+                try:
+                    appcode[stem] = app_code(by_target[app_target], out_dir, args.version, stem)
+                except SystemExit as exc:
+                    print(f"\n!!! could not write {stem}: {exc}")
 
     for row in results:
         if row["target"] == "Vusion" and row.get("code", 0) > OTA_IMAGE_WINDOW:
@@ -593,6 +632,11 @@ def main(argv: list[str] | None = None) -> int:
         print("       bootloader. Flashing vusion-*.hex alone overwrites 0x0000 with an")
         print("       ljmp to the application and BYPASSES the bootloader, so OTA")
         print("       updates can never be applied.)")
+    if appcode.get("vusion-code") is not None:
+        print(f"\nApp update: {appcode['vusion-code'].name}  (flash over an existing bootloader)")
+        print("      (app code + the 0xD7FE jump vector only; leaves 0x0000->bootloader intact,")
+        print("       so you refresh the app without re-flashing the bootloader. Flash the -full")
+        print("       image once first to lay down the bootloader.)")
     if bundled.get("vusion-hub-full") is not None:
         print(f"Hub:  {bundled['vusion-hub-full'].with_suffix('.bin')}  (flash this)")
     return 0
