@@ -133,9 +133,5 @@ void log_dec(uint16_t v);
 void log_dec32(uint32_t v);
 void log_sdec(int16_t v);
 void log_nl(void);
-/* Re-apply the UART0 configuration (baud timer + 8N1). The radio bring-up can
- * disturb the baud timer; call this after sl_init(), as shelfhw_poll() already
- * does after every Sleep wake. */
-void shelfhw_log_restart(void);
 
 #endif /* SHELFHW_H */

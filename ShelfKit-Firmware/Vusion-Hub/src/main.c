@@ -545,12 +545,14 @@ void main(void)
      * batch=1: accepts a B line with several DATA frames (fast image pushes) */
     log_banner();
 
+#ifdef SHELF_HUB_SKIP_RADIO
+    /* Bisect build (build-all --define SHELF_HUB_SKIP_RADIO=1): no radio at all,
+     * only the host console. If this answers P/V, the UART/log path is sound and
+     * the failure is the radio init or its aftermath. */
+    log_puts("radio skipped\r\n");
+#else
     log_puts("radio init\r\n");
     r = sl_init(SHELF_NODE_ID, SHELF_NET_ID, on_rx, on_done);
-    /* The radio bring-up runs the wake-up timer through standby, and the UART's
-     * baud timer can come back wrong; re-apply it before logging or taking host
-     * commands, exactly as the tag does after every Sleep wake. */
-    shelfhw_log_restart();
     if (r != AXRADIO_ERR_NOERROR) {
         /* No fatal blink loop: a hub without a radio cannot serve tags, but a
          * dead radio must still answer P/V and say so - wedging or blinking
@@ -566,6 +568,7 @@ void main(void)
         log_nl();
         shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
     }
+#endif
 
     host_rx_init();
     for (;;) {

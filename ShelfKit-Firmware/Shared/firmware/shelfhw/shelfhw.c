@@ -376,17 +376,6 @@ static void log_uart_start(void)
 }
 #endif
 
-void shelfhw_log_restart(void)
-{
-#if SHELF_LOG_UART
-    /* PB4 back to UART0 TX as well: a disturbed peripheral block can leave the
-     * alternate function off, and then log_putc() waits for U0TXEMPTY forever. */
-    PALTB |= 0x10;
-    DIRB |= 0x10;
-    PORTB |= 0x10;
-    log_uart_start();
-#endif
-}
 
 void shelfhw_init(void)
 {
