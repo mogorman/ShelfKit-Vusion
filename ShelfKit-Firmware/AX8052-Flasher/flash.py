@@ -32,7 +32,7 @@ READ_LINE = re.compile(r"^([0-9A-Fa-f]{4}):((?:\s+[0-9A-Fa-f]{2})+)\s*$")
 HEX_KEY = re.compile(r"^[0-9A-Fa-f]{16}$")
 HEX_BYTES = re.compile(r"^[0-9A-Fa-f]*$")
 CHUNK = 96
-VERIFY_CHUNK = 256
+VERIFY_CHUNK = 512
 CALIB = 0xFC00
 SCAN_LINES = 29
 

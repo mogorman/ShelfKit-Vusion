@@ -539,8 +539,11 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
             break;
           }
         }
-        if (attempt > 1) {
-          Serial.printf("  %04X a%d run=%lums\n", (unsigned)(addr + off), attempt,
+        // Catch a slow sub-write even when the firmware succeeds on its first
+        // attempt (no 'wr retry' line): the 42s block hides inside ax_run or its
+        // internal retries, which Python never sees.
+        if (millis() - t_run > 2000) {
+          Serial.printf("  slow sub %04X a%d %lums\n", (unsigned)(addr + off + h), attempt,
                         (unsigned long)(millis() - t_run));
         }
         h += hn;
