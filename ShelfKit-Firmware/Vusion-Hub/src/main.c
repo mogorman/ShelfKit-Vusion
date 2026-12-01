@@ -247,7 +247,9 @@ static void batch_step(void)
  * printed once the message has been handled - BEGIN resets the panel and END waits
  * for the refresh (~15 s), during which the host must stay silent. */
 #define IMG_SER_CHUNK   128
-static uint8_t __xdata img_buf[SM_IMG_HDR + IMG_SER_CHUNK];
+/* +1: cmd_img() stores the trailing checksum byte too, and n counts it. Without
+ * the spare byte a full 128-byte chunk writes one byte past the array. */
+static uint8_t __xdata img_buf[SM_IMG_HDR + IMG_SER_CHUNK + 1];
 
 static void cmd_img(void)
 {
@@ -261,7 +263,7 @@ static void cmd_img(void)
         return;
     }
     n = (uint16_t)(digits / 2);
-    if (n - 1 > sizeof(img_buf)) {
+    if (n > sizeof(img_buf)) {          /* n includes the checksum byte */
         log_puts("ERR len\r\n");
         return;
     }
@@ -381,6 +383,13 @@ static void host_line(void)
     if (line_overflow) {
         log_puts("ERR len\r\n");
     } else if (line_len) {
+#ifdef SHELF_HUB_IMG_DEBUG
+        if (line[0] == 'D') {           /* diagnostic: how long a D line arrived */
+            log_puts("Dn=");
+            log_dec(line_len);
+            log_nl();
+        }
+#endif
         if (line[0] == 'P')
             log_puts("PONG\r\n");
         else if (line[0] == 'V')
