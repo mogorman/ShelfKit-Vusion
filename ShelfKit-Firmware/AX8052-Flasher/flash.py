@@ -314,7 +314,7 @@ def program(port, addr, data, steps, retries=3):
             if dt > write_max:
                 write_max = dt
             write_blocks += 1
-            sys.stdout.write(".")
+            print(".", end="", flush=True)
         off += n
     sys.stdout.write("\n")
     sys.stdout.flush()
@@ -344,7 +344,7 @@ def program(port, addr, data, steps, retries=3):
             if dt > verify_max:
                 verify_max = dt
             verify_blocks += 1
-            sys.stdout.write(".")
+            print(".", end="", flush=True)
         off += n
     sys.stdout.write("\n")
     sys.stdout.flush()
