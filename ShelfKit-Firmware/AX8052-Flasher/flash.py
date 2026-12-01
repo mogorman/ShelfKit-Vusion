@@ -31,7 +31,7 @@ import time
 READ_LINE = re.compile(r"^([0-9A-Fa-f]{4}):((?:\s+[0-9A-Fa-f]{2})+)\s*$")
 HEX_KEY = re.compile(r"^[0-9A-Fa-f]{16}$")
 HEX_BYTES = re.compile(r"^[0-9A-Fa-f]*$")
-CHUNK = 96
+CHUNK = 128
 VERIFY_CHUNK = 256
 CALIB = 0xFC00
 SCAN_LINES = 29
@@ -320,7 +320,11 @@ def program(port, addr, data, steps, retries=3):
         chunk = data[off:off + n]
         if any(b != 0xFF for b in chunk):  # trust the verified erase for all-FF regions
             tb = time.monotonic()
-            reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % (addr + off))
+            # The ESP32 sub-chunks the read into 128-byte pieces, so a chunk >128
+            # prints several rows; wait for the LAST row's address or we return
+            # after the first 128 bytes.
+            last = addr + off + ((n - 1) // 16) * 16
+            reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % last)
             back = parse_dump(reply)
             if len(back) != n:
                 raise ValueError("read back %d bytes at %04X, expected %d" % (len(back), addr + off, n))
