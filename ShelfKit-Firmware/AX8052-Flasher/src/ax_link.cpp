@@ -9,15 +9,49 @@
 
 // delayMicroseconds() calls esp_timer_get_time() in a loop; at 2-4 us that
 // costs more than the delay itself and dominated flashboot. Count CPU cycles
-// instead: F_CPU is the 240 MHz default this flasher runs at.
+// instead. Derive the count from the *runtime* CPU clock, not the F_CPU
+// compile constant: if the core is not at the frequency the build assumed, a
+// fixed count silently gives the wrong half period. getCpuFrequencyMhz()
+// reports the actual rate, so 2 us is really 2 us here.
+static uint32_t g_half_cycles = 0;
+
+static inline uint32_t half_cycles(void) {
+  if (g_half_cycles == 0) {
+    uint32_t mhz = (uint32_t)getCpuFrequencyMhz();
+    if (mhz == 0) mhz = (uint32_t)(F_CPU / 1000000U);
+    g_half_cycles = (uint32_t)kClockHalfUs * mhz;
+  }
+  return g_half_cycles;
+}
+
 static inline void half_delay(void) {
-  const uint32_t cycles = (uint32_t)(kClockHalfUs * (F_CPU / 1000000U));
+  uint32_t cycles = half_cycles();
   uint32_t start = (uint32_t)XTHAL_GET_CCOUNT();
   while ((uint32_t)XTHAL_GET_CCOUNT() - start < cycles) {
   }
 }
 
 static uint8_t read_bit(int pin);
+
+// Cache the DATA line's pin mode so the hot path does not call the relatively
+// expensive pinMode()/gpio_pullup_en() once per byte. Tx frames drive it
+// open-drain; a sample or idle releases it to the pull-up. Re-learned whenever
+// the port is (re)initialised.
+enum { kDataUnknown = 0, kDataDrive = 1, kDataRelease = 2 };
+static int g_data_mode = kDataUnknown;
+
+static inline void data_set_drive(void) {
+  if (g_data_mode == kDataDrive) return;
+  pinMode(kPinDataIn, OUTPUT_OPEN_DRAIN);
+  gpio_pullup_en((gpio_num_t)kPinDataIn);
+  g_data_mode = kDataDrive;
+}
+
+static inline void data_set_release(void) {
+  if (g_data_mode == kDataRelease) return;
+  pinMode(kPinDataIn, INPUT_PULLUP);
+  g_data_mode = kDataRelease;
+}
 
 static AxTrace* g_trace = 0;
 
@@ -59,14 +93,24 @@ static void clock_low(void) {
   if (g_trace) note_clock(0);
 }
 
+static int g_oe_level = -1;
+
 static void set_oe_released(int release) {
-  digitalWrite(kPinOe, ax_oe_pin_level(release) ? HIGH : LOW);
+  int level = ax_oe_pin_level(release) ? HIGH : LOW;
+  if (g_oe_level == level) return;
+  digitalWrite(kPinOe, level);
+  g_oe_level = level;
 }
 
 static void od_level(int pin, int high);
 static void od_frame(int pin, uint8_t byte);
 
 static uint8_t read_bit(int pin) {
+  // A register read is several times cheaper than digitalRead(), which matters
+  // because the sample path reads the line once per debug clock.
+  if (pin >= 0 && pin <= 31) {
+    return (uint8_t)((REG_READ(GPIO_IN_REG) >> (uint32_t)pin) & 1u);
+  }
   return (uint8_t)(digitalRead(pin) == HIGH ? 1 : 0);
 }
 
@@ -122,12 +166,25 @@ void ax_pins_begin(void) {
   pinMode(kPinDbgEn, OUTPUT);
   digitalWrite(kPinClk, LOW);
   digitalWrite(kPinDataOut, HIGH);
+  g_data_mode = kDataRelease;
+  g_oe_level = -1;
   set_oe_released(1);
   digitalWrite(kPinResetN, HIGH);
   digitalWrite(kPinDbgEn, LOW);
 }
 
+void ax_report_clock(void) {
+  uint32_t t0 = (uint32_t)micros();
+  for (int i = 0; i < 10000; i++) half_delay();
+  uint32_t dt = (uint32_t)micros() - t0;
+  double us = dt / 10000.0;
+  Serial.printf("clock: cpu %lu MHz, configured %d us/half, measured %.3f us/half (%lu kHz)\n",
+                (unsigned long)getCpuFrequencyMhz(), kClockHalfUs, us,
+                (unsigned long)(us > 0 ? (unsigned long)(500.0 / us) : 0));
+}
+
 void ax_enter_debug(void) {
+  g_data_mode = kDataUnknown;   // the reset pulse may have re-muxed PB6/PB7
   digitalWrite(kPinDbgEn, HIGH);
   if (g_trace) {
     g_trace->dbg_en = read_bit(kPinDbgEn);
@@ -162,6 +219,7 @@ void ax_leave_debug(void) {
   digitalWrite(kPinClk, LOW);
   digitalWrite(kPinResetN, HIGH);
   digitalWrite(kPinDbgEn, LOW);
+  g_data_mode = kDataUnknown;
 }
 
 void ax_loopback(uint8_t out[3]) {
@@ -181,6 +239,16 @@ void ax_loopback(uint8_t out[3]) {
 }
 
 static void od_level(int pin, int high) {
+  if (pin == kPinDataIn) {
+    if (high) {
+      data_set_release();
+      return;
+    }
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+    g_data_mode = kDataUnknown;
+    return;
+  }
   if (high) {
     pinMode(pin, INPUT_PULLUP);
     return;
@@ -248,9 +316,14 @@ static void od_frame(int pin, uint8_t byte) {
   tx_frame_bits(byte, bits);
   // Set open-drain once per frame instead of switching INPUT_PULLUP/OUTPUT for
   // every one of the 16 bits. The AX8052 pulls the data line up; keep the ESP32
-  // pull-up too so the edge is as fast as before.
-  pinMode(pin, OUTPUT_OPEN_DRAIN);
-  gpio_pullup_en((gpio_num_t)pin);
+  // pull-up too so the edge is as fast as before. For the DATA line, the mode
+  // is cached across frames so a run of Tx bytes only configures it once.
+  if (pin == kPinDataIn) {
+    data_set_drive();
+  } else {
+    pinMode(pin, OUTPUT_OPEN_DRAIN);
+    gpio_pullup_en((gpio_num_t)pin);
+  }
   for (i = 0; i < 16; i++) {
     gpio_fast_write(pin, bits[i]);
     half_delay();

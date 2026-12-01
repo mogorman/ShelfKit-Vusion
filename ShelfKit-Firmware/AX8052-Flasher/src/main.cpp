@@ -1182,6 +1182,7 @@ void setup(void) {
   delay(200);
   Serial.printf("AX8052 Flasher build 20261201-flashboot (clock %d us/half, %d kHz)\n",
                 kClockHalfUs, 1000 / (2 * kClockHalfUs));
+  ax_report_clock();
   print_help();
   print_pins();
 }

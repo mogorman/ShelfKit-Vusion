@@ -16,6 +16,7 @@ struct RunOps {
 };
 
 void ax_pins_begin(void);
+void ax_report_clock(void);   // print CPU MHz and the measured half-period
 void ax_enter_debug(void);
 void ax_enter_debug_noreset(void);   // attach the debug port, no reset pulse
 void ax_leave_debug(void);
