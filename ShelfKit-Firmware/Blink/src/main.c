@@ -66,6 +66,18 @@ void main(void)
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
     turn_off_xosc();             /* bootloader leaves XOSC on PA0/PA1 = panel D/C, CS */
 
+    /* Pin mode, set explicitly rather than trusting what the vendor start-up left:
+     *  ANALOGA: analog vs digital per pin. PA0 (D/C), PA1 (CS), PA5 (panel rail)
+     *           must be digital or they do not drive the glass at all.
+     *  PALTx:   peripheral (1) vs PORT latch (0) when DIRx = 1 (datasheet fig. 10).
+     *           PA0/PA1/PA5, PB1/PB5, PC0 are GPIO; PC1/PC2/PC3 are the SPI pins.
+     *           PB2 (BUSY) is an input and needs no alternate function. */
+    ANALOGA &= (uint8_t)~0x23;
+    PALTA   &= (uint8_t)~0x23;
+    PALTB   &= (uint8_t)~0x26;
+    PALTC   &= (uint8_t)~0x01;
+    PALTC   |=  0x0E;
+
     /* Park the on-die AX5043 off the shared SPI bus (see shelfhw_init). */
     DPS = 0;
     GPIOENABLE = 1;
