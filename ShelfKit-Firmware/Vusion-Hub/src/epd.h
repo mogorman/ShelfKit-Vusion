@@ -57,6 +57,9 @@ void epd_stream_write(const uint8_t __xdata *data, uint8_t len);
 /* Put the panel into deep sleep (minimal power). */
 void epd_sleep(void);
 
+/* Diagnostic: the controller's status byte (command 0x71). */
+uint8_t epd_read_status(void);
+
 /* Fill the whole screen with constant plane values and refresh.
  * 0x00 = ink, 0xFF = white, so epd_clear(0xFF, 0xFF) = all white.
  * No framebuffer needed. */

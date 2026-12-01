@@ -45,6 +45,19 @@ static void epd_data(uint8_t data)
     spi_deselect(SPI_DEV_EPD);
 }
 
+/* Diagnostic: the UC8151 status byte (command 0x71), clocked back on MISO. Bit 0
+ * is BUSY in the demo's reading; the other bits are the controller's own state. */
+uint8_t epd_read_status(void)
+{
+    uint8_t st;
+
+    epd_cmd(0x71);
+    spi_select(SPI_DEV_EPD);
+    st = spi_transfer(0x00);
+    spi_deselect(SPI_DEV_EPD);
+    return st;
+}
+
 /* libmf's delay() takes microseconds and tops out at ~65 ms per call. */
 static void epd_delay_ms(uint16_t ms)
 {

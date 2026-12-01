@@ -27,6 +27,9 @@
 #include "shelf_config.h"
 #include "pwr.h"
 #include "img_rx.h"
+#include "epd.h"
+#include "spi.h"
+#include "board.h"
 
 static uint8_t __xdata rsp[SM_RSP_LEN];
 static uint8_t __xdata delay_hint;      /* 10 s units, 0 = no request */
@@ -378,6 +381,25 @@ static void log_banner(void)
     log_nl();
 }
 
+static void cmd_probe(void)
+{
+    uint8_t st;
+    uint16_t i;
+
+    pwr_init();
+    pwr_on();
+    for (i = 0; i < 100; i++)      /* 100 ms for the rail to come up */
+        delay(1000);
+    spi_init();
+    st = epd_read_status();
+    log_puts("status=");
+    log_hex8(st);
+    log_puts(" busy=");
+    log_dec(EPD_BUSY ? 1 : 0);
+    log_nl();
+    pwr_off();
+}
+
 static void host_line(void)
 {
     if (line_overflow) {
@@ -432,6 +454,8 @@ static void host_line(void)
                 log_puts("ERR hex\r\n");
             }
         }
+        else if (line[0] == 'T')
+            cmd_probe();
         else if (line[0] == 'S')
             cmd_send();
         else if (line[0] == 'B')
