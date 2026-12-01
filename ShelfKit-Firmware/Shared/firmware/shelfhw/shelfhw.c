@@ -426,8 +426,12 @@ void shelfhw_init(void)
     flash_apply_calibration();
     CLKCON = 0x00;
 
+#if SHELF_WAKE_LPXOSC
     /* 20 MHz FRC oscillator slaved to the 32 kHz LPXOSC crystal - the AXSEM
-     * bootloader's sequence, needed for an exact 38400 baud. */
+     * bootloader's sequence, needed for an exact 38400 baud. Only for boards
+     * that actually have the 32 kHz crystal (the tag). The hub has none, so
+     * slaving the FRC to it lands at the wrong frequency and garbles the
+     * 115200 log UART; the hub keeps the factory FRC trim instead (below). */
     FRCOSCREF = 19531;
     FRCOSCKFILT = 2800;
     LPXOSCGM = 0x90;
@@ -461,6 +465,12 @@ void shelfhw_init(void)
     } while (--i);
     IE_5 = 0;
     OSCCALIB = 0x00;
+#else
+    /* No 32 kHz crystal: the bootloader already slaved the FRC to a dead LPXOSC,
+     * so re-apply the factory FRC trim and leave it free-running on its own
+     * reference. That is within a few percent of 20 MHz, which 115200 tolerates. */
+    flash_apply_calibration();
+#endif
 
     /* Wake-up timers as the radio engine expects them */
     LPOSCCONFIG = 0x09;
