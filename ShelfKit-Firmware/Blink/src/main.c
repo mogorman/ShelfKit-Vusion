@@ -65,6 +65,14 @@ void main(void)
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
+
+    /* The bootloader hands over with FRCOSCCONFIG slaved to the 32 kHz LPOSC
+     * reference, but Blink never enables that crystal (ANALOGA). Left alone the
+     * FRC's loop chases a dead reference and drifts, so the SPI clock drifts mid
+     * transfer and only the top of the panel updates. Free-run on the factory
+     * trim instead (this is shelfhw_init()'s no-crystal branch). */
+    FRCOSCCONFIG = CLKSRC_FRCOSC;
+
     turn_off_xosc();             /* bootloader leaves XOSC on PA0/PA1 = panel D/C, CS */
 
     /* Park the on-die AX5043 off the shared SPI bus (see shelfhw_init). */
