@@ -600,7 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     appcode = {}
     by_target = {row["target"]: row["hex"] for row in results}
     if not args.no_bundle:
-        for app_target, stem in (("Vusion", "vusion-full"), ("Vusion-Hub", "vusion-hub-full")):
+        for app_target, stem in (("Vusion", "vusion-full"),
+                             ("Vusion-Hub", "vusion-hub-full"),
+                             ("Blink", "blink-full")):
             if app_target in by_target and "Bootloader" in by_target:
                 try:
                     bundled[stem] = bundle(by_target[app_target], by_target["Bootloader"],
