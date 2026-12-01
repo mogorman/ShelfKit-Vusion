@@ -1,24 +1,18 @@
 /**
  * @file main.c
- * @brief Panel bring-up: settle the e-paper fully red, then black, then blank.
+ * @brief Panel bring-up: blink the white LED, blank the e-paper every ~3 s.
  *
- * The panel is driven but stays dark and never clears, so the blue LED now
- * reports the result of each refresh (serial is unplugged, so the LED is the
- * only output):
- *
- *   1 blink  = EPD_BUSY_NONE    - the panel never reacted (no power/reset/wiring)
- *   2 blinks = EPD_BUSY_DONE    - the refresh really ran
- *   3 blinks = EPD_BUSY_TIMEOUT - BUSY was still active when the wait expired
- *
- * Sequence, looping: clear then flash red several times (completely red), clear
- * then flash black several times (completely black), then flash blank several
- * times (completely blank). Each update follows the tag's proven per-image path
- * (img_rx.c): rail on, ~100 ms ramp, epd_open() (one RST pulse + init + power
- * on), fill both planes + 0x12 refresh, epd_sleep(), rail off.
+ * The white LED is PB0 - NOT one of the debug/UART pins (blue=PB7 and green=PB6
+ * are the debug CLK/DATA) - so it shows the app is running even while the ESP32
+ * debug rig is attached. Every ~3 s the panel is cleared (both planes white +
+ * 0x12 refresh) with the tag's proven power-on/init/refresh/sleep sequence from
+ * img_rx.c + epd.c.
  *
  * No radio and no UART here: PB5 is both the panel RST and the host UART RX on
- * this board, so the UART lines must be off (or the ESP32 replugged) for the
- * reset to reach the panel.
+ * this board, so the UART must stay off for the reset to reach the panel.
+ *
+ * Note the clear itself takes several seconds (the panel refresh), so the real
+ * interval between clears is the ~3 s blink gap plus one refresh.
  */
 #include <ax8052f143.h>
 #include <libmftypes.h>
@@ -27,8 +21,6 @@
 #include "spi.h"
 #include "pwr.h"
 #include "board.h"
-
-#define REPEATS  3u      /* extra full refreshes per colour after the clear */
 
 static void wait_ms(uint16_t ms)
 {
@@ -39,47 +31,27 @@ static void wait_ms(uint16_t ms)
 static void led(int on)
 {
     if (on)
-        PORTB |= 0x80;
+        PORTB |= 0x01;              /* white LED, PB0, active high */
     else
-        PORTB &= (uint8_t)~0x80;
+        PORTB &= (uint8_t)~0x01;
 }
 
-/* Report an EPD_BUSY_* code as (code+1) short blinks, then a pause. */
-static void led_code(uint8_t code)
+/* One blank update, exactly as the tag does it in img_rx.c + epd.c. */
+static void clear_panel(void)
 {
-    uint8_t k;
-
-    for (k = 0; k <= code; k++) {
-        led(1);
-        wait_ms(150);
-        led(0);
-        wait_ms(250);
-    }
-    wait_ms(800);
-}
-
-/* One panel update, exactly as the tag does it in img_rx.c + epd.c: power the
- * rail, let it ramp, init (epd_open does the single RST pulse and the IL0373
- * power-on/power-up commands), fill both planes, refresh, sleep, cut the rail.
- * Do NOT add an extra reset or hold RST during power-up - the tag does neither. */
-static void draw(uint8_t bw, uint8_t red)
-{
-    uint8_t st;
-
     pwr_init();                      /* PA5 output, driven off */
     pwr_on();                        /* rail on (low) */
     wait_ms(100);                    /* let the rail ramp before the reset */
     spi_init();
     epd_open();                      /* RST pulse + IL0373 init + power on */
-    st = epd_clear(bw, red);         /* both planes + 0x12 refresh, waits BUSY */
+    (void)epd_clear(0xFF, 0xFF);     /* both planes white + 0x12 refresh */
     epd_sleep();                     /* power off + deep sleep */
     pwr_off();                       /* rail off */
-    led_code(st);
 }
 
 void main(void)
 {
-    uint16_t i;
+    uint8_t i;
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
@@ -95,22 +67,18 @@ void main(void)
     DIRR = 0x15;
     PALTRADIO = 0x00;            /* pass-through, as axradio_setup_pincfg1() */
 
-    DIRB |= 0x80;                /* blue LED output */
+    DIRB |= 0x01;                /* white LED output */
     led(0);
 
     for (;;) {
-        /* Completely red: clear, then drive red in with repeated refreshes. */
-        draw(0xFF, 0xFF);
-        for (i = 0; i < REPEATS; i++)
-            draw(0xFF, 0x00);
-
-        /* Completely black. */
-        draw(0xFF, 0xFF);
-        for (i = 0; i < REPEATS; i++)
-            draw(0x00, 0xFF);
-
-        /* Completely blank: repeated clears. */
-        for (i = 0; i <= REPEATS; i++)
-            draw(0xFF, 0xFF);
+        /* ~3 s of white-LED blinking so the app is visibly alive ... */
+        for (i = 0; i < 6; i++) {
+            led(1);
+            wait_ms(250);
+            led(0);
+            wait_ms(250);
+        }
+        /* ... then blank the panel. */
+        clear_panel();
     }
 }
