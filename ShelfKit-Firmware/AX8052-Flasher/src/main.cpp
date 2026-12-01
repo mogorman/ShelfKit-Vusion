@@ -512,6 +512,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
   }
   // First (or post-release) write does the full connect+resync; held writes skip
   // it because the chip is still in debug from the previous verified block.
+  unsigned long t_cmd = millis();
   if (!g_write_hold) {
     ConnectSession session(g_key);
     if (!connect_for_access(&session, "write")) return;
@@ -586,7 +587,11 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
     }
     off += n;
   }
-  Serial.printf("write ok %04X %u\n", addr, (unsigned)len);
+  // t= is the firmware's own elapsed time for this block. The host compares it
+  // to its wall clock: if the host waits 40s but t~1s, the stall is the USB-CDC
+  // path, not the flash/bit-bang.
+  Serial.printf("write ok %04X %u t=%lu\n", addr, (unsigned)len,
+                (unsigned long)(millis() - t_cmd));
   // On success keep debug asserted and hold the unlock so the next block skips
   // the 15000-clock resync re-enter (ax_enter_debug would pulse reset and lose
   // the halted state). A 'release' or any non-write command drops the hold and
