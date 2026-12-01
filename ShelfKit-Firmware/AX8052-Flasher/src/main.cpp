@@ -270,7 +270,20 @@ static void cmd_run(void) {
     }
   }
   delay(200);                       // app boots and re-inits its UART @115200
-  Serial1.end();                    // release; relay() re-begins fresh @115200
+  Serial1.end();
+  // Forward the app's own boot output at its 115200: the banner (with the fw
+  // version) and then "radio ok, ... listening" or "radio init failed, err=N".
+  // Losing these to the baud switch is why a wedged or radio-less hub looked
+  // like a silent port. relay() re-begins fresh and takes over afterwards.
+  Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  {
+    uint32_t t = millis();
+    while ((millis() - t) < 1500) {
+      while (Serial1.available()) Serial.write((uint8_t)Serial1.read());
+      delay(1);
+    }
+  }
+  Serial1.end();
   pinMode(kPinBoot, INPUT);
   pinMode(kPinResetN, INPUT);
   Serial.println("run: app started, send relay to talk to it");

@@ -271,12 +271,17 @@ class AxsemFlasher:
             return False
         # Confirm the app answers and print its one-shot boot banner.
         self.serial.write(b"V\n")
+        answered = False
         end = time.monotonic() + 1.5
         while time.monotonic() < end:
             line = self.serial.readline().decode('utf-8', errors='ignore')
             if "*** ShelfKit hub" in line:
                 print(f"hub: {line.strip()}")
+                answered = True
                 break
+        if not answered:
+            print("esp32: WARNING the hub did not answer 'V' - it booted but is not"
+                  " responding; run flash.py diag to see where it stops")
         print("esp32: relaying the hub app at 115200 (until the ESP32 is reset)")
         return True
     
