@@ -82,12 +82,28 @@ class AxsemFlasher:
         if self.esp32_relay:
             # Ask the ESP32 to enter the AX8052 bootloader and relay to its UART0
             # at 38400. It re-runs the boot dance (harmless if already booted),
-            # then the port becomes a transparent 38400 relay. Drain the ESP32's
-            # own prints and the bootloader's first banner before we send '?'.
+            # then the port becomes a transparent 38400 relay.
+            #
+            # Opening /dev/ttyACM2 auto-resets the ESP32-S3, so its help banner is
+            # streaming over the port right as we send 'uart'. A fixed sleep + blind
+            # reset_input_buffer() raced that hand-off and intermittently lost the
+            # '?' reply -> empty banner. Instead drain lines until the ESP32 prints
+            # its "relaying" marker (cmd_uart, right before relay() starts): that
+            # confirms the relay is live before get_banner() sends '?'.
             print("esp32: sending 'uart' to enter the AX8052 UART0 relay @38400 ...")
             self.serial.write(b"uart\n")
-            time.sleep(1.0)
-            self.serial.reset_input_buffer()
+            ready = False
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                line = self.serial.readline()
+                if line and b"relaying" in line:
+                    ready = True
+                    break
+            time.sleep(0.3)  # let the AX8052 bootloader banner arrive over the relay
+            self.serial.reset_input_buffer()  # clear it; '?' triggers a fresh banner
+            if not ready:
+                print("esp32: no 'relaying' marker seen -- relay may already be up "
+                      "from a prior run; a stuck relay needs an ESP32 reset")
             self.t0 = time.monotonic()
             return
         if self.no_boot:
