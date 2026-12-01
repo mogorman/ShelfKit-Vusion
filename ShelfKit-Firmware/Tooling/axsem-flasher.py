@@ -247,36 +247,27 @@ class AxsemFlasher:
         return True
 
     def enter_app_relay(self):
-        """Leave the ESP32 relaying the just-started app at 115200.
+        """Switch the ESP32 from the 38400 bootloader relay to the app's 115200.
 
-        --esp32 leaves the ESP32 inside cmd_uart, a transparent 38400 relay
-        that no longer reads console commands, so it cannot be switched from
-        there. Reopening the port resets the ESP32 back to its console; 'relay'
-        then re-begins the UART at the application's 115200 without resetting
-        the chip. The host baud is irrelevant over USB-CDC, so the existing
-        38400 open still reaches the console.
+        --esp32 leaves the ESP32 inside cmd_uart, a transparent 38400 relay that
+        does not read console commands, and reopening the port does not reset the
+        ESP32 on this board. The relay instead watches for ESC (0x1B); the host
+        sends it after 'R', once the app has booted, and the ESP32 switches to
+        the app's 115200.
         """
         print("esp32: switching to the 115200 app relay ...")
-        self.close()
-        time.sleep(0.2)
-        if not self.open():
-            return False
-        time.sleep(0.5)  # let the reset ESP32 bring its console up
+        time.sleep(0.5)                  # app boots and re-inits its UART @115200
+        self.serial.write(b"\x1b")       # ESC: leave the 38400 bootloader relay
         got_relay = False
-        deadline = time.monotonic() + 6.0
+        deadline = time.monotonic() + 4.0
         while time.monotonic() < deadline:
-            self.serial.write(b"relay\n")
-            end = time.monotonic() + 0.7
-            while time.monotonic() < end:
-                line = self.serial.readline().decode('utf-8', errors='ignore')
-                if "bridge: transparent" in line:
-                    got_relay = True
-                    break
-            if got_relay:
+            line = self.serial.readline().decode('utf-8', errors='ignore')
+            if "bridge: transparent" in line:
+                got_relay = True
                 break
         if not got_relay:
-            print("esp32: no 'bridge: transparent' marker; reset the ESP32 and "
-                  "send 'relay' once its console is back")
+            print("esp32: no 115200 relay ack -- this ESP32 firmware lacks the ESC "
+                  "switch; reflash it (pio run -t upload), or reset it and use --bridge")
             return False
         # Confirm the app answers and print its one-shot boot banner.
         self.serial.write(b"V\n")
@@ -415,9 +406,9 @@ def main():
                              'AX8052 bootloader relay @38400, then flash through it '
                              '(the ESP32 does the pin dance)')
     parser.add_argument('--app-relay', '--relay', action='store_true',
-                        help='with --esp32: after flashing, switch the ESP32 to the '
-                             '115200 relay for the running app (it otherwise stays in '
-                             'the 38400 bootloader relay)')
+                        help='with --esp32: after flashing, send ESC so the ESP32 '
+                             'switches from the 38400 bootloader relay to the app at '
+                             '115200 (needs matching AX8052-Flasher firmware)')
     parser.add_argument('--settle', type=float, default=0.1,
                         help='seconds to wait for a DTR/RTS change to reach the pin '
                              'before the next edge (raise if boot still misses on a slow adapter)')

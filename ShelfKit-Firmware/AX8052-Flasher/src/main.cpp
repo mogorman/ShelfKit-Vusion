@@ -52,7 +52,7 @@ static void print_help(void) {
   Serial.println("trace              CLK, DBG_EN, RESET_N, DATA during status");
   Serial.println("sense              read CLK, DATA, DBG_EN, RESET_N only");
   Serial.println("scan               read header pins only");
-  Serial.println("uart               enter the bootloader, relay the console to UART0 (reset to exit)");
+  Serial.println("uart               enter the bootloader, relay the console to UART0 (ESC -> app @115200)");
   Serial.println("bridge             transparent console<->UART0 @115200 (hub app), until reboot");
   Serial.println("Do not power the AX8052 from 5 V.");
 }
@@ -183,20 +183,29 @@ static void ax_release_debug_bus(void) {
 
 // Relay the PC console to the AX8052 bootloader over UART1 (PB4 TX / PB5 RX).
 // The PC drives the bootloader protocol (? / K / hex / R) through this relay.
-// Fully transparent (no exit byte); it ends when the ESP32 is physically reset.
+// ESC (0x1B) hands off to the running app's 115200 relay: after 'R' the app is
+// at 115200 while this relay is still 38400, and a port reopen does not reset
+// the ESP32 on this board, so a sentinel is the only way to switch it.
+static void cmd_relay(void);   // forward: ESC switches to the 115200 relay
+
 static void cmd_uart(void) {
   ax_release_debug_bus();
   Serial.println("uart: entering bootloader (BOOT low over reset), relaying UART0 at 38400");
   ax_uart_boot_dance();
   Serial1.begin(38400, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
-  Serial.println("uart: relaying (reset the ESP32 to exit)");
-  // No exit sentinel: fully transparent. Runs until the ESP32 is physically
-  // reset, which drops loop() back to the flasher console.
+  Serial.println("uart: relaying @38400 (ESC switches to the app @115200)");
   for (;;) {
     // Drain both directions completely: the old one-byte-per-loop with a 1 ms
     // delay could forward only ~1 kB/s, so a 38400 hex upload overflowed the
     // USB CDC receive buffer and the bootloader saw dropped/merged characters.
-    while (Serial.available()) Serial1.write((uint8_t)Serial.read());
+    while (Serial.available()) {
+      uint8_t c = (uint8_t)Serial.read();
+      if (c == 0x1B) {             // ESC: the app is up, switch to its 115200
+        Serial1.end();
+        cmd_relay();               // does not return
+      }
+      Serial1.write(c);
+    }
     while (Serial1.available()) Serial.write((uint8_t)Serial1.read());
     delay(0);
   }
@@ -233,9 +242,12 @@ static void cmd_run(void) {
   Serial.println("run: app started, send relay to talk to it");
 }
 
-// Fresh 115200 relay of the (already running) hub app. No reset, no baud switch.
+// Fresh 115200 relay of the (already running) hub app. Releases BOOT/RESET so a
+// later reset (e.g. the ESP32 rebooting) comes up in the app, not the bootloader.
 static void cmd_relay(void) {
   ax_release_debug_bus();
+  pinMode(kPinBoot, INPUT_PULLUP);    // BOOT high: a reset must run the app
+  pinMode(kPinResetN, INPUT_PULLUP);  // RESET_N high: not held in reset
   Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
   while (Serial.available()) Serial.read();
   Serial.println("bridge: transparent console<->UART0 @115200; reboot the ESP32 to leave");

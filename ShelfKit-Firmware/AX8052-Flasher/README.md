@@ -145,7 +145,7 @@ The debug port programs the chip directly. The tag and hub builds ship as `.hex`
     GPIO44  RX      --------------  pin 23  PB5      bootloader UART RX
 ```
 
-`uart` enters the bootloader (BOOT low over a reset pulse), relays the console to the chip's UART0 at 38400, and exits on a lone `Q`. `flash.py COM5 uart firmware.hex` drives the whole bootloader sequence (`?`, `K`, the hex lines, `R`) through that relay in one connection. The chip must already hold the bootloader; a blank chip is programmed over the debug port first.
+`uart` enters the bootloader (BOOT low over a reset pulse) and relays the console to the chip's UART0 at 38400. `flash.py COM5 uart firmware.hex` drives the whole bootloader sequence (`?`, `K`, the hex lines, `R`) through that relay in one connection. ESC (0x1B) switches the relay to the running app at 115200 and releases BOOT, so a later reset comes up in the app; this is what `axsem-flasher.py --esp32 --app-relay` uses. The chip must already hold the bootloader; a blank chip is programmed over the debug port first.
 
 ## Console
 
@@ -176,7 +176,10 @@ The firmware attaches like this:
 | `reset` | resets the CPU and leaves it halted, then prints the counter |
 | `step` | executes one instruction and prints the counter |
 | `steps <n>` | in one session: reset, print the counter, then `n` steps. `n` is hex `1` through `10` |
-| `uart` | enter the bootloader, relay the console to UART0. A lone `Q` exits |
+| `uart` | enter the bootloader, relay the console to UART0. ESC switches to the app relay at 115200 |
+| `relay` | relay the already-running app at 115200, releasing BOOT/RESET |
+| `run` | reset into the bootloader and run the app via `R` |
+| `bridge` | `run` then `relay` (what the server's `--bridge` sends) |
 
 `step` is its own session, so a second `step` starts from a fresh reset. `steps` keeps the reset and the following instructions in the same session.
 
