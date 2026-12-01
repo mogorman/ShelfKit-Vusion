@@ -1,6 +1,7 @@
 #include "ax_link.h"
 
 #include <Arduino.h>
+#include <driver/gpio.h>
 
 #include "ax_pins.h"
 #include "soc/gpio_reg.h"
@@ -12,6 +13,21 @@ static uint8_t read_bit(int pin);
 static AxTrace* g_trace = 0;
 
 void ax_trace_bind(AxTrace* trace) { g_trace = trace; }
+
+// Direct GPIO writes for the bit-bang. digitalWrite()/pinMode() per bit were
+// most of the 66 s flashboot: the wire timing stays the same, only the CPU
+// overhead around it goes away.
+static inline void gpio_fast_write(int pin, int high) {
+  if (pin < 0 || pin > 31) {
+    digitalWrite(pin, high ? HIGH : LOW);
+    return;
+  }
+  if (high) {
+    REG_WRITE(GPIO_OUT_W1TS_REG, 1u << (uint32_t)pin);
+  } else {
+    REG_WRITE(GPIO_OUT_W1TC_REG, 1u << (uint32_t)pin);
+  }
+}
 
 static void note_clock(int level) {
   if (g_trace == 0) return;
@@ -26,11 +42,11 @@ static void note_clock(int level) {
 }
 
 static void clock_high(void) {
-  digitalWrite(kPinClk, HIGH);
+  gpio_fast_write(kPinClk, 1);
   if (g_trace) note_clock(1);
 }
 static void clock_low(void) {
-  digitalWrite(kPinClk, LOW);
+  gpio_fast_write(kPinClk, 0);
   if (g_trace) note_clock(0);
 }
 
@@ -213,8 +229,13 @@ static void od_frame(int pin, uint8_t byte) {
   uint8_t bits[16];
   int i;
   tx_frame_bits(byte, bits);
+  // Set open-drain once per frame instead of switching INPUT_PULLUP/OUTPUT for
+  // every one of the 16 bits. The AX8052 pulls the data line up; keep the ESP32
+  // pull-up too so the edge is as fast as before.
+  pinMode(pin, OUTPUT_OPEN_DRAIN);
+  gpio_pullup_en((gpio_num_t)pin);
   for (i = 0; i < 16; i++) {
-    od_level(pin, bits[i]);
+    gpio_fast_write(pin, bits[i]);
     half_delay();
     clock_high();
     half_delay();

@@ -155,11 +155,13 @@ void append_code_byte(std::vector<Op>* ops, uint16_t addr) {
   append_exec(ops, mov_wb, 2);
 }
 
-// A code word is five MOV instructions, a gap of argument 0x16, then
+// A code word is five MOV instructions, a gap of argument 0x04, then
 // MOV WBTEST,SFR 0x91. A word of 0xFFFF emits nothing. Success is the
 // WBTEST byte with bit 1 set and bit 0 clear. The five MOV acks and the
 // final ack must be 0x01. Bulk erase is not part of this sequence.
-static const unsigned kFlashWaitGap = 0x16;
+// The datasheet's flash write time is 10 CPU cycles; 0x04 is 32 debug clocks
+// (256 us at 125 kHz), still thousands of times the actual write.
+static const unsigned kFlashWaitGap = 0x04;
 
 // Two writes to NVKEY, then NVSTATUS bit 1 must be set.
 static void append_flash_unlock(std::vector<Op>* ops) {

@@ -23,7 +23,11 @@ static const int kPinUartRxd = 44;
 
 // Half-period of DBG_CLK. The link is synchronous. 4 us per half (125 kHz) leaves
 // sampling margin for the tag wiring; 2 us (250 kHz) glitched on real boards.
-static const int kClockHalfUs = 4;
+// Override with -DAX_CLOCK_HALF_US=3 to try a faster clock on a good rig.
+#ifndef AX_CLOCK_HALF_US
+#define AX_CLOCK_HALF_US 4
+#endif
+static const int kClockHalfUs = AX_CLOCK_HALF_US;
 
 // Active-low OE: released driver -> pin high, driving -> pin low.
 inline int ax_oe_pin_level(int release) { return release ? 1 : 0; }
