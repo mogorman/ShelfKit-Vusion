@@ -2,24 +2,29 @@
  * @file main.c
  * @brief Panel bring-up: settle the e-paper fully red, then black, then blank.
  *
- * Verifies the display can be driven, and drives each colour in with repeated
- * full refreshes so the ink really settles. Sequence, looping:
+ * Verifies the display can be driven and forces each colour in with repeated
+ * full refreshes. Sequence, looping:
  *
  *   clear once, then flash red several times   -> completely red
  *   clear once, then flash black several times -> completely black
  *   flash clear several times                  -> completely blank
  *
- * Every refresh re-runs the whole image lifecycle the tag uses: power-cycle the
- * panel rail (PA5 / U4, active low) as a reset, epd_open() (RST pulse on PB5 +
- * IL0373 init + power on), fill both planes and refresh, then epd_sleep() (power
- * off) and drop the rail. Initialising once and re-issuing only the data+0x12
- * refresh does NOT work here: the panel takes the first refresh and then ignores
- * the rest, so it looks stuck on one colour.
+ * Each refresh runs the tag's full image lifecycle AND a hard power-on reset:
  *
- * No radio and no UART in this build: PB5 is the panel's RST *and* the host UART
- * RX on this board (signal-list.md), so with the UART off PB5 is free.
+ *   RST held low, panel rail (PA5 / U4) off ~1 s to fully discharge,
+ *   rail on with RST still in reset, then RST released and settled,
+ *   epd_open() (init + power on), fill both planes + refresh,
+ *   epd_sleep() (power off / deep sleep), rail off.
  *
- * Each IL0373 refresh is ~15 s; the blue LED (PB7) toggles once per refresh as a
+ * Just initialising once and re-issuing data + 0x12 only takes the first
+ * refresh; the IL0373 ignores later updates without a fresh reset/power-on.
+ *
+ * No radio and no UART in this build: PB5 is the panel's RST *and* the host
+ * UART RX on this board (signal-list.md). With the UART off PB5 is free - but
+ * if the ESP32 flasher is still relaying, its TX drives PB5 high and fights the
+ * reset, so replug the ESP32 (or power the board on its own) when testing.
+ *
+ * Each refresh is ~15 s; the blue LED (PB7) toggles once per refresh as a
  * liveness mark that does not depend on the panel.
  */
 #include <ax8052f143.h>
@@ -28,25 +33,36 @@
 #include "epd.h"
 #include "spi.h"
 #include "pwr.h"
+#include "board.h"
 
 #define REPEATS  3u      /* extra full refreshes per colour after the clear */
 
-static void draw(uint8_t bw, uint8_t red)
+/* Hard power-on reset: RST low, supply off long enough to discharge, supply on
+ * with RST still asserted, then release and settle. */
+static void hard_reset(void)
 {
     uint16_t i;
 
+    DIRB |= 0x20;                    /* PB5 = RST, output */
+    EPD_RST = 0;                     /* assert reset */
+    pwr_init();                      /* panel rail off */
+    for (i = 0; i < 1000; i++)       /* ~1 s unpowered */
+        delay(1000);
+    pwr_on();                        /* rail on, still held in reset */
+    for (i = 0; i < 150; i++)        /* ~150 ms powered + reset */
+        delay(1000);
+    EPD_RST = 1;                     /* release reset */
+    for (i = 0; i < 150; i++)        /* let it settle before init */
+        delay(1000);
+}
+
+static void draw(uint8_t bw, uint8_t red)
+{
     PORTB ^= 0x80;                   /* heartbeat: one toggle per refresh */
 
-    /* Reset by cycling the supply rail: off for 250 ms, then on and let it ramp. */
-    pwr_init();
-    for (i = 0; i < 250; i++)
-        delay(1000);
-    pwr_on();
-    for (i = 0; i < 100; i++)
-        delay(1000);
-
+    hard_reset();
     spi_init();
-    epd_open();                      /* RST pulse on PB5 + IL0373 init + power on */
+    epd_open();                      /* RST pulse + IL0373 init + power on */
     epd_clear(bw, red);              /* both planes + 0x12 refresh, waits for BUSY */
     epd_sleep();                     /* power off + deep sleep */
     pwr_off();                       /* rail off */
