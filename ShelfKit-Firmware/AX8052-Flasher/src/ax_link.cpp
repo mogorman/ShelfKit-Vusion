@@ -58,6 +58,9 @@ static uint8_t spin_bit(int pin) {
 }
 
 // The build that returned a status byte samples at the end of the low half.
+// NOTE: no yield() here - yielding mid-bit-bang injects clock-edge jitter that
+// desyncs the AX8052 DebugLink and fails the readback (many retries). The rare
+// 40s 'write ok' delivery stall is accepted rather than risk the bit-bang.
 static void pulse_clocks(uint32_t clocks, int sample, std::vector<uint8_t>* bits) {
   uint32_t i;
   unsigned long t0 = millis();
@@ -71,12 +74,6 @@ static void pulse_clocks(uint32_t clocks, int sample, std::vector<uint8_t>* bits
     } else {
       half_delay();
     }
-    // Let the USB-CDC FreeRTOS task run so Serial output (write ok, the
-    // timers below) actually reaches the host mid-bang. Without this the CDC
-    // TX buffer is never fed and a 'write ok' can sit unfed for seconds, which
-    // Python reads as a 40s timeout. Yielding every 512 clocks is ~a few ms and
-    // is negligible against the half_delay cost.
-    if ((i & 511u) == 511u) yield();
   }
   // A single pulse_clocks taking >5s is the whole write stall; log the clock
   // count so we know if it's a huge sample window or a hung line.
