@@ -21,9 +21,9 @@ static const int kPinBoot = 36;
 static const int kPinUartTxd = 43;
 static const int kPinUartRxd = 44;
 
-// Half-period of DBG_CLK. The link is synchronous. 4 us per half (125 kHz) leaves
-// sampling margin for the tag wiring; 2 us (250 kHz) glitched on real boards.
-// Override with -DAX_CLOCK_HALF_US=3 to try a faster clock on a good rig.
+// Half-period of DBG_CLK. The link is synchronous. 4 us (125 kHz) is the safe
+// default, 3 us is a middle setting, and 2 us (250 kHz) is the fastest that has
+// worked on real hardware. 1 us (500 kHz) timed out.
 #ifndef AX_CLOCK_HALF_US
 #define AX_CLOCK_HALF_US 4
 #endif
