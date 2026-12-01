@@ -130,7 +130,7 @@ GPIO6 is the data wire. High releases it to a pull-up. Low drives it to ground. 
 
 GPIO5 and GPIO7 are reserved for a 74LVC1G125, if that buffer is fitted between the ESP32 and the data wire. GPIO5 is the buffer input. GPIO7 is its output enable, active low. While programming, the firmware holds the buffer off (GPIO7 high, GPIO5 high) and uses GPIO6. Those two pins are initialized either way, so a fitted buffer stays quiet.
 
-The clock idles low. Each half of the clock is 4 µs by default (125 kHz); the `esp32-s3-fast` (3 µs) and `esp32-s3-turbo` (2 µs, 250 kHz) environments are faster, and 2 µs is the fastest that has worked on real hardware (1 µs timed out). The data bit is set while the clock is low, and the rising edge clocks it into the AX8052. The ESP32 samples the line at the end of the low half.
+The clock idles low. Each half of the clock is 2 µs in the default `esp32-s3-turbo` environment (250 kHz); `esp32-s3-fast` (3 µs) and `esp32-s3` (4 µs, 125 kHz) are the slower fallbacks, and 2 µs is the fastest that has worked on real hardware (1 µs timed out). The data bit is set while the clock is low, and the rising edge clocks it into the AX8052. The ESP32 samples the line at the end of the low half.
 
 Leave the ESP32 strap pins 0, 3, 45, and 46 alone, and leave USB (19, 20) and the module flash (26–32) alone. The console is USB-CDC, so the UART0 header (43, 44) is free and is used by the optional `uart` bridge above. On this quad-PSRAM board GPIO 33–37 are free; the bridge uses 36 for BOOT.
 
@@ -281,5 +281,12 @@ One target, in `platformio.ini`: ESP32-S3-DevKitC-1, Arduino core, console at 11
 ```
 pio run -t upload --upload-port COM5
 ```
+
+`pio run` defaults to `esp32-s3-turbo` (2 µs debug half-period, 250 kHz), the
+fastest clock that has worked on real hardware. Bit-bang time scales with it, so
+a `flashtag` of the full tag image is ~66 s here, ~98 s with `-e esp32-s3-fast`
+(3 µs), and ~131 s with `-e esp32-s3` (4 µs). If a faster build shows `wr retry`,
+`write fail`, or a mismatch, step back one environment. The board prints its
+clock at boot, so the console shows which build is running.
 
 Open the console afterwards with DTR and RTS off. The board prints the command list and the GPIO numbers.
