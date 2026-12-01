@@ -32,8 +32,8 @@
 #include "board.h"
 
 /* The one fill to try. Change these to walk the four combinations. */
-#define TEST_BW   0xFF
-#define TEST_RED  0xFF
+#define TEST_BW   0x00
+#define TEST_RED  0x00
 
 static void wait_ms(uint16_t ms)
 {
