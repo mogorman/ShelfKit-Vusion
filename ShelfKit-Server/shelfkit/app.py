@@ -254,6 +254,11 @@ class App:
                 self.open_pane(key)
         if auto_open and self.bridge_hub:
             self._send_bridge(self.hub_key())
+        if auto_open:
+            # The hub's boot banner is one-shot: ask for it again so the Hub tab
+            # is populated even when the server starts after the app booted (or
+            # after --app-relay, whose relay begins at 115200 after the banner).
+            self._probe_hub_banner(self.hub_key())
 
     # ── persistence ────────────────────────────────────────────────────────
     def _restore(self) -> None:
@@ -872,28 +877,70 @@ class App:
             self._event("open", None, f"{pane.spec.name}={pane.spec.port}")
 
     def _send_bridge(self, key: str) -> None:
-        """Put the ESP32 hub link into transparent bridge mode.
+        """Put the ESP32 hub link into transparent bridge mode, or reuse one.
 
-        Opening the port resets the ESP32, so its console is still booting when we
-        first write; a 'bridge' sent then is lost. We resend until the relay's own
-        ack ('bridge: transparent') shows up in this pane's log, then stop - a
-        resend after the ack would pipe stray bytes to the hub. Stays bridged
-        until the ESP32 is rebooted.
+        The flasher leaves the ESP32 in the 38400 bootloader relay, so it cannot
+        be commanded; it must be reset to its console first (`--app-relay` does
+        that, or any `flash.py` open). At its console the ESP32 ignores 'P' and
+        needs 'bridge'; an already-relaying ESP32 forwards 'P' to the hub, which
+        answers 'PONG', and would forward 'bridge' as an ERR. So probe first, and
+        only send 'bridge' when the hub does not answer. Then ask for the banner
+        (it is one-shot and the relay switches to 115200 after it printed).
         """
         pane = self.panes.get(key)
         if pane is None or not pane.worker.is_open:
             return
         base = pane.seq
-        deadline = time.monotonic() + 12.0
+
+        def seen(*needles: str) -> bool:
+            with self.lock:
+                return any(any(n in text for n in needles)
+                           for seq, _a, _s, text in pane.log if seq > base)
+
         self.note(key, "# entering hub bridge (waiting for the ESP32 console)")
-        while time.monotonic() < deadline:
-            if any("bridge: transparent" in text for seq, _a, _s, text in pane.log
-                   if seq > base):
-                self.note(key, "# hub bridge active; reboot the ESP32 to leave it")
+        pane.worker.write(b"P\n")
+        time.sleep(0.6)
+        if seen("PONG", "*** ShelfKit hub", "bridge: transparent"):
+            self.note(key, "# hub bridge already active")
+        else:
+            deadline = time.monotonic() + 12.0
+            confirmed = False
+            while time.monotonic() < deadline:
+                if seen("bridge: transparent", "PONG", "*** ShelfKit hub"):
+                    confirmed = True
+                    break
+                pane.worker.write(b"bridge\n")
+                time.sleep(1.0)
+            if not confirmed:
+                self.note(key, "# hub bridge not confirmed; check the ESP32 is flashing")
                 return
-            pane.worker.write(b"bridge\n")
-            time.sleep(1.0)
-        self.note(key, "# hub bridge not confirmed; check the ESP32 is flashing")
+            self.note(key, "# hub bridge active; reboot the ESP32 to leave it")
+        self._probe_hub_banner(key)
+
+    def _probe_hub_banner(self, key: str) -> None:
+        """Ask the hub to reprint its one-shot boot banner with 'V'.
+
+        A bridge switches to the app's 115200 after the banner already fired, and
+        the server may start after the app booted, so the banner is usually not in
+        the log; without it hub_capabilities() reports Unknown. Harmless on a port
+        that is not a hub (the ESP32 console answers 'unknown', a chip ignores it).
+        """
+        pane = self.panes.get(key)
+        if pane is None or not pane.worker.is_open:
+            return
+        with self.lock:
+            if any("*** ShelfKit hub" in text for _s, _a, _st, text in pane.log):
+                return
+            base = pane.seq
+        for _ in range(3):
+            pane.worker.write(b"V\n")
+            end = time.monotonic() + 0.7
+            while time.monotonic() < end:
+                with self.lock:
+                    if any("*** ShelfKit hub" in text for seq, _a, _s, text in pane.log
+                           if seq > base):
+                        return
+                time.sleep(0.05)
 
     def close_pane(self, key: str) -> None:
         pane = self.panes.get(key)

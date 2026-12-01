@@ -175,6 +175,19 @@ class FakePort:
         pass
 
 
+class RelayPort(FakePort):
+    """An ESP32 at its console: ignores 'P', acks 'bridge', and the hub answers 'V'."""
+
+    def write(self, data) -> int:
+        line = bytes(data).decode("latin-1").strip()
+        self.written.append(line)
+        if line == "bridge":
+            self.feed("bridge: transparent console<->UART0 @115200; reboot the ESP32 to leave\r\n")
+        elif line == "V":
+            self.feed("*** ShelfKit hub, node 0001 net 5a dump=1 batch=1 show=1 fw=1.2.0-43\r\n")
+        return len(data)
+
+
 FLASH = bytearray(b"\xff" * 0x3000)          # what the "tag" will read back
 IDENTITY = bytearray(b"\xff" * 10)
 IDENTITY[0:4] = b"SKID"
@@ -237,6 +250,22 @@ def main() -> int:
                 return True
             time.sleep(0.05)
         return False
+
+    # --bridge: an ESP32 at its console ignores P, acks 'bridge', and the hub
+    # answers V, so the Hub tab can say what the firmware supports.
+    PORTS["BRIDGE1"] = RelayPort()
+    bapp = App([PortSpec("hub", "BRIDGE1")], True, store=None, bridge_hub=True)
+    try:
+        blog = [text for _s, _a, _st, text in bapp.panes[bapp.hub_key()].log]
+        check("bridge is confirmed from the ESP32 ack",
+              any("bridge: transparent" in line for line in blog), blog[-6:])
+        check("bridge fetches the hub banner",
+              bapp.hub_capabilities().get("dump") is True, bapp.hub_capabilities())
+        check("bridge is sent once, not after the ack",
+              PORTS["BRIDGE1"].written.count("bridge") == 1, PORTS["BRIDGE1"].written)
+    finally:
+        for pane in bapp.panes.values():
+            pane.worker.close()
 
     try:
         # the hub's boot banner is what state() and the push read capabilities from

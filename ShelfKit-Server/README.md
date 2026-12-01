@@ -54,6 +54,21 @@ is not reflashable on a flashed board. Both are correct and they do not have to 
   which watches those lines, cannot see them at 115200. Set a pane to 38400 before
   relying on it.
 
+## Hub through the flasher ESP32
+
+If the hub's serial port is the ESP32-S3 flasher's USB console, flash the app with
+`--esp32 --app-relay` so the ESP32 is left relaying the running app at 115200
+(see [`../ShelfKit-Firmware/Tooling/README.md`](../ShelfKit-Firmware/Tooling/README.md)),
+then start the server with `--bridge`:
+
+```
+python ShelfKit-Server/shelfkit-server.py --bridge hub=/dev/ttyACM3
+```
+
+`--bridge` is safe to use either way: if a relay is already up it is reused, and if
+the ESP32 is at its console it is told to start the app and relay. It then asks the
+hub for its boot banner (`V`) so the Hub screen shows what the firmware can do.
+
 ## Hub over IP
 
 A hub can run over Wi-Fi instead of a USB-serial cable, through an ESP32 that
