@@ -833,6 +833,12 @@ static void cmd_pcr(void) {
       {"T0CLKSRC", 0x9A}, {"T0MODE", 0x99},    {"T0PERIOD0", 0x9E}, {"T0PERIOD1", 0x9F},
       {"T0CNT0", 0x9C},   {"T0CNT1", 0x9D},   {"T0STATUS", 0x9B},
       {"T0CNT0b", 0x9C},  {"T0CNT1b", 0x9D},
+      /* Port pins: PINx = live input level, PORTx = output latch, DIRx = direction.
+       * Lets a panel bring-up see PA5 (supply), PB2 (EPD BUSY) and PB5 (EPD RST)
+       * without a scope. */
+      {"PORTA", 0x80},    {"PORTB", 0x88},    {"PORTC", 0x90},
+      {"PINA", 0xC8},     {"PINB", 0xE8},     {"PINC", 0xF8},
+      {"DIRA", 0x89},     {"DIRB", 0x8A},     {"DIRC", 0x8B},
   };
   const int count = (int)(sizeof sfrs / sizeof sfrs[0]);
   ax_enter_debug_noreset();
