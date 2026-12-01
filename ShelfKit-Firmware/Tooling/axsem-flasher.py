@@ -258,12 +258,14 @@ class AxsemFlasher:
         --esp32 leaves the ESP32 inside cmd_uart, a transparent 38400 relay that
         does not read console commands, and reopening the port does not reset the
         ESP32 on this board. The relay instead watches for ESC (0x1B); the host
-        sends it after 'R', once the app has booted, and the ESP32 switches to
-        the app's 115200.
+        sends it right after 'R'. ESC both switches to the app's 115200 and
+        releases BOOT, which must happen BEFORE the app's radio bring-up (~10 ms
+        after R) - held low, the ESP32 fights the NFC/BOOT net for that whole
+        init. The ESP32 flushes the forwarded R before re-configuring the UART.
         """
         print("esp32: switching to the 115200 app relay ...")
-        time.sleep(0.5)                  # app boots and re-inits its UART @115200
-        self.serial.write(b"\x1b")       # ESC: leave the 38400 bootloader relay
+        time.sleep(0.005)                # let the forwarded 'R' leave the ESP32
+        self.serial.write(b"\x1b")       # ESC: leave the 38400 relay, release BOOT
         got_relay = False
         deadline = time.monotonic() + 4.0
         while time.monotonic() < deadline:
@@ -367,11 +369,13 @@ class AxsemFlasher:
             return False
         
         self.run_application()
-        time.sleep(0.1)
-        
-        print("Application running")
+        # With --app-relay, switch (and release BOOT) immediately: the app's
+        # radio init starts ~10 ms after R and must not run with BOOT held low.
         if self.app_relay:
             self.enter_app_relay()
+        time.sleep(0.1)
+
+        print("Application running")
         self.close()
         return True
 

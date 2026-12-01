@@ -55,6 +55,7 @@ static void print_help(void) {
   Serial.println("scan               read header pins only");
   Serial.println("uart               enter the bootloader, relay the console to UART0 (ESC -> app @115200)");
   Serial.println("bridge             transparent console<->UART0 @115200 (hub app), until reboot");
+  Serial.println("app                cold-boot the app: BOOT high + reset (bootloader auto-runs), dump @115200");
   Serial.println("Do not power the AX8052 from 5 V.");
 }
 
@@ -202,6 +203,7 @@ static void cmd_uart(void) {
     while (Serial.available()) {
       uint8_t c = (uint8_t)Serial.read();
       if (c == 0x1B) {             // ESC: the app is up, switch to its 115200
+        Serial1.flush();           // let the 'R' just forwarded finish shifting
         Serial1.end();
         cmd_relay();               // does not return
       }
@@ -270,7 +272,12 @@ static void cmd_run(void) {
       if (n < sizeof line - 1) line[n++] = c;
     }
   }
-  delay(20);                        // the app boots within ~10 ms of R
+  // Release BOOT now, not after the forwarding window: the app's init and its
+  // radio bring-up must run with PB3 in its normal (pulled-up) state, exactly
+  // as on a cold boot. Held low, the ESP32 fights the NFC/BOOT net on the real
+  // PCB through the whole radio init.
+  pinMode(kPinBoot, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT_PULLUP);
   Serial1.end();
   // Forward the app's own boot output at its 115200: the banner (with the fw
   // version) and then "radio ok, ... listening" or "radio init failed, err=N".
@@ -285,8 +292,6 @@ static void cmd_run(void) {
     }
   }
   Serial1.end();
-  pinMode(kPinBoot, INPUT);
-  pinMode(kPinResetN, INPUT);
   Serial.println("run: app started, send relay to talk to it");
 }
 
@@ -358,6 +363,11 @@ static void cmd_diag(void) {
   dump_stream(1500, "B?");
   Serial1.write('R');
   Serial1.flush();
+  // Release BOOT right after R so the app's radio bring-up runs with PB3 in its
+  // normal state, as on a cold boot; held low, the ESP32 fights the NFC/BOOT net
+  // for the whole init.
+  pinMode(kPinBoot, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT_PULLUP);
   Serial1.end();
   // Switch to the app's 115200 at once, so its boot banner and "radio ok" (or
   // "radio init failed") are captured instead of lost during the baud change.
@@ -376,6 +386,41 @@ static void cmd_diag(void) {
   pinMode(kPinBoot, INPUT_PULLUP);
   pinMode(kPinResetN, INPUT_PULLUP);
   Serial.println("diag: done");
+}
+
+// Cold-boot equivalent: BOOT released HIGH, pulse RESET, so the AX8052's own
+// bootloader auto-runs the flashed app - exactly what a power-up does (and what
+// the working tags do). Contrast with cmd_run, where 'R' starts the app with
+// BOOT held low; if only the cold path works, the BOOT/PB3 level during init is
+// the culprit.
+static void cmd_app(void) {
+  ax_release_debug_bus();
+  pinMode(kPinBoot, INPUT_PULLUP);      // BOOT high: the bootloader runs the app
+  pinMode(kPinResetN, OUTPUT);
+  digitalWrite(kPinResetN, 1);
+  digitalWrite(kPinResetN, 0);          // reset with BOOT high
+  delay(20);
+  digitalWrite(kPinResetN, 1);
+  pinMode(kPinResetN, INPUT_PULLUP);
+  Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  {
+    uint32_t guard[] = {4000, 1500, 1500};
+    const char* tag[] = {"app: [A] boot @115200 (4s):", "app: [B] after V (1.5s):",
+                         "app: [C] after P (1.5s):"};
+    for (int i = 0; i < 3; i++) {
+      Serial.println();
+      Serial.println(tag[i]);
+      uint32_t t = millis();
+      while ((millis() - t) < guard[i]) {
+        while (Serial1.available()) Serial.write((uint8_t)Serial1.read());
+        delay(1);
+      }
+      if (i == 0) { Serial1.write("V\n"); Serial1.flush(); }
+      if (i == 1) { Serial1.write("P\n"); Serial1.flush(); }
+    }
+  }
+  Serial1.end();
+  Serial.println("\napp: done");
 }
 
 static void cmd_wire(int pin) {
@@ -1093,6 +1138,10 @@ static void handle_line(char* line) {
   }
   if (strcmp(cmd, "diag") == 0) {
     cmd_diag();
+    return;
+  }
+  if (strcmp(cmd, "app") == 0) {
+    cmd_app();
     return;
   }
   Serial.println("unknown, help");

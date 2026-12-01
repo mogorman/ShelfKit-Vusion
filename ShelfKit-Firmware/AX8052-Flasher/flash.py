@@ -581,6 +581,22 @@ def pcr(port, seconds=15):
             sys.stdout.flush()
 
 
+def app(port, seconds=12):
+    """Cold-boot the app and dump it: send 'app' and read the output.
+
+    BOOT stays high and the chip is reset, so the AX8052 bootloader auto-runs the
+    flashed app exactly as on a power-up (the working tags' path). Compare with
+    'bridge'/the server, which start the app with 'R' while BOOT is held low.
+    """
+    port.write("app\n")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        d = port.read_some()
+        if d:
+            sys.stdout.write(d.decode("latin1"))
+            sys.stdout.flush()
+
+
 def diag(port, seconds=30):
     """Send 'diag' to the ESP32 and dump its raw output for `seconds`.
 
@@ -666,6 +682,8 @@ def run_command(port, args):
         uart_bridge(port, getattr(args, "seconds", 10))
     elif cmd == "diag":
         diag(port, getattr(args, "seconds", 30))
+    elif cmd == "app":
+        app(port)
     else:
         raise ValueError("unknown command %s" % cmd)
 
@@ -721,6 +739,7 @@ def build_parser():
     br = sub.add_parser("bridge", help="boot the hub app and dump raw bytes (diagnostic)")
     br.add_argument("--seconds", default=10, type=int, help="how long to capture (default 10)")
     dg = sub.add_parser("diag", help="release debug bus, boot via UART, dump stream (diagnostic)")
+    sub.add_parser("app", help="cold-boot the app (BOOT high + reset), dump @115200 (diagnostic)")
     dg.add_argument("--seconds", default=30, type=int, help="how long to capture (default 30)")
 
     sub.add_parser("erase", help="secure-erase the main flash and the debug key")
