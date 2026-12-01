@@ -172,6 +172,8 @@ The firmware attaches like this:
 | `read <addr> <len>` | reads code, 128 bytes at a time. `dump` is the same command |
 | `write <addr> <hex>` | programs words. Even address, even length, at most 128 bytes, below `FC00` |
 | `erase` | secure erase, one opcode `54`, then wait for `01` |
+| `flashboot` | erase, unlock, then flash the bootloader embedded in the ESP32 (no serial data) |
+| `flashtag` | erase, unlock, then flash the embedded bootloader+tag image (`vusion-full`, no serial data) |
 | `pc` | prints the program counter |
 | `reset` | resets the CPU and leaves it halted, then prints the counter |
 | `step` | executes one instruction and prints the counter |
@@ -180,6 +182,15 @@ The firmware attaches like this:
 | `relay` | relay the already-running app at 115200, releasing BOOT/RESET |
 | `run` | reset into the bootloader and run the app via `R` |
 | `bridge` | `run` then `relay` (what the server's `--bridge` sends) |
+
+`flashboot` and `flashtag` flash an image stored in the ESP32's own flash, so the
+host sends no image and the firmware read-back-verifies every word itself.
+`flashtag` embeds the combined `vusion-full` image (bootloader + tag application
++ the `0xD7FE` jump vector), so a blank tag gets everything in one operation.
+Both are generated from a `Release/*.hex` build with
+`tools/gen_bootloader_image.py` (add a name to embed a different image, e.g.
+`... ../../Release/vusion-full-latest.hex src tag`), and the result is committed;
+re-run it when that firmware changes.
 
 `step` is its own session, so a second `step` starts from a fresh reset. `steps` keeps the reset and the following instructions in the same session.
 

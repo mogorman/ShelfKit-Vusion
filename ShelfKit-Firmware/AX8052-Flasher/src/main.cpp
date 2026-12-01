@@ -6,6 +6,7 @@
 #include "ax_link.h"
 #include "ax_pins.h"
 #include "bootloader_image.h"
+#include "tag_image.h"
 
 static uint8_t g_key[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -37,6 +38,7 @@ static void print_help(void) {
   Serial.println("xfer <off> <hex>   stage image bytes into the bulk buffer (no flash)");
   Serial.println("commit <addr>      write the staged image in one session, below FC00");
   Serial.println("flashboot          flash the built-in bootloader (no serial data)");
+  Serial.println("flashtag           flash the built-in bootloader+tag image (no serial data)");
   Serial.println("erase              opcode 0x54 once, then poll for 0x01");
   Serial.println("pc                 read the program counter");
   Serial.println("pcon               read PCON (0x87): WDTRESET/SWRESET status of the last reset");
@@ -764,6 +766,23 @@ static void cmd_flashboot(void) {
   cmd_commit(g_bootloader_image_addr);
 }
 
+// Flash the embedded bootloader+tag image (vusion-full) with no serial data: the
+// same one-session staged commit as flashboot, but with the bootloader and the
+// tag application already merged and the 0xD7FE jump vector installed. For a
+// blank tag this is the single flash operation that lays down everything.
+static void cmd_flashtag(void) {
+  if (g_tag_image_len == 0 ||
+      (uint32_t)g_tag_image_addr + g_tag_image_len > kCalibStart) {
+    Serial.println("bad embedded tag image");
+    return;
+  }
+  memcpy(g_image, g_tag_image, g_tag_image_len);
+  g_image_len = g_tag_image_len;
+  Serial.printf("flashtag %u bytes @ %04X\n", (unsigned)g_tag_image_len,
+                (unsigned)g_tag_image_addr);
+  cmd_commit(g_tag_image_addr);
+}
+
 static int run_acked(const std::vector<Op>& ops) {
   RunOps ran = ax_run(ops);
   if (!ran.ok || !take_ack(ran.replies.empty() ? 0 : &ran.replies[0], (int)ran.replies.size())) {
@@ -1060,6 +1079,10 @@ static void handle_line(char* line) {
   }
   if (strcmp(cmd, "flashboot") == 0) {
     cmd_flashboot();
+    return;
+  }
+  if (strcmp(cmd, "flashtag") == 0) {
+    cmd_flashtag();
     return;
   }
   if (strcmp(cmd, "trace") == 0) {

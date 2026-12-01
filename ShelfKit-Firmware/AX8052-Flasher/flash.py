@@ -425,6 +425,29 @@ def flashboot(port, retries=3):
           % (erase_s, unlock_s, boot_s, stats["retries"]))
 
 
+def flashtag(port, retries=3):
+    """Flash the bootloader+tag image embedded in the ESP32 -- no serial data.
+
+    erase -> unlock -> flashtag. The embedded image is the combined vusion-full
+    (bootloader + tag application + the 0xD7FE jump vector), so a blank tag gets
+    everything in one operation. The firmware stages it and word-verifies the
+    read-back itself; for a host-verified flash use the normal `flash` command.
+    """
+    stats = {"retries": 0}
+    t = time.monotonic()
+    expect_retry(port, "erase", 90, "erase done", retries=retries, stats=stats)
+    erase_s = time.monotonic() - t
+    t = time.monotonic()
+    expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
+    unlock_s = time.monotonic() - t
+    t = time.monotonic()
+    expect_retry(port, "flashtag", 120, "write ok", retries=retries, stats=stats)
+    tag_s = time.monotonic() - t
+    print("tag flashed (bootloader+tag embedded in ESP32, no serial data, word-verified by firmware)")
+    print("flash timing: erase %.2fs | unlock %.2fs | flashtag %.2fs | retries %d"
+          % (erase_s, unlock_s, tag_s, stats["retries"]))
+
+
 def _relay_enter(port):
     print(">> uart")
     port.write("uart\n")
@@ -642,6 +665,8 @@ def run_command(port, args):
                 per_block=getattr(args, "per_block", False))
     elif cmd == "flashboot":
         flashboot(port, retries=getattr(args, "retries", 3))
+    elif cmd == "flashtag":
+        flashtag(port, retries=getattr(args, "retries", 3))
     elif cmd == "erase":
         expect(port, "erase", 90, "erase done")
     elif cmd == "pc":
@@ -727,6 +752,11 @@ def build_parser():
     fb = sub.add_parser("flashboot",
                         help="flash the bootloader built into the ESP32 (no serial data)")
     fb.add_argument("--retries", default=3, type=int,
+                    help="re-send a timed-out or failed step this many times (default 3)")
+
+    ft = sub.add_parser("flashtag",
+                        help="flash the bootloader+tag image built into the ESP32 (no serial data)")
+    ft.add_argument("--retries", default=3, type=int,
                     help="re-send a timed-out or failed step this many times (default 3)")
 
     uart = sub.add_parser("uart", help="flash a .hex through the UART0 bootloader bridge")
