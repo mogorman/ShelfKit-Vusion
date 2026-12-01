@@ -133,15 +133,23 @@ def failure_line(text):
     return None
 
 
-def drain(port):
-    time.sleep(0.15)
+def drain(port, settle=0.25, cap=3.0):
+    # Opening the port pulses DTR/RTS, which resets the ESP32, so its boot banner
+    # lands after we start reading. A plain quiet-wait returns during the
+    # pre-banner silence and the first command hits a chip still in boot ROM.
+    # Wait until output has appeared AND gone quiet (banner printed + settled);
+    # cap covers the already-idle case where nothing is ever printed.
+    deadline = time.monotonic() + cap
     quiet = time.monotonic()
-    while time.monotonic() - quiet < 0.15:
-        chunk = port.read_some()
-        if chunk:
+    saw = False
+    while time.monotonic() < deadline:
+        if port.read_some():
+            saw = True
             quiet = time.monotonic()
         else:
             time.sleep(0.02)
+        if saw and time.monotonic() - quiet >= settle:
+            return
 
 
 def transact(port, cmd, seconds, done, quiet=False):
