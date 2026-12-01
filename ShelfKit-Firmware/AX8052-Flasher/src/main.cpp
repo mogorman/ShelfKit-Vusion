@@ -225,17 +225,51 @@ static void cmd_run(void) {
   delay(20);
   digitalWrite(kPinResetN, 1);
   Serial1.begin(38400, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
-  bool in_loop = false;            // wait for the banner (end of the OTA check)
+  // Wait for the banner, not a single 'r': the OTA check prints "OTA hdr " (which
+  // contains 'r') before the command loop exists, so an 'r' match sent 'R' before
+  // the bootloader could read it.
+  static const char banner[] = "Bootloader";
+  uint8_t matched = 0;
   uint32_t t0 = millis();
-  while (!in_loop && (millis() - t0) < 9000) {
+  while (matched < sizeof banner - 1 && (millis() - t0) < 9000) {
     while (Serial1.available()) {
-      if (Serial1.read() == 'r')  // "...Bootloader..."
-        in_loop = true;
+      char c = (char)Serial1.read();
+      if (c == banner[matched]) {
+        if (++matched == sizeof banner - 1)
+          break;
+      } else {
+        matched = (c == banner[0]) ? 1 : 0;
+      }
     }
     delay(1);
   }
   Serial1.write('R');               // run the flashed application
-  delay(800);                       // app boots and re-inits its UART @115200
+  // Read the bootloader's answer at 38400 and show it: "OK-Running Application",
+  // or "ERR-no Application" when the jump vector is unset (the image was flashed
+  // without its 0x0000 reset jump). The app then re-inits the UART at 115200, so
+  // stop at that line and let relay() take over.
+  {
+    char line[24];
+    uint8_t n = 0;
+    uint32_t t = millis();
+    while ((millis() - t) < 1500) {
+      if (!Serial1.available()) { delay(1); continue; }
+      char c = (char)Serial1.read();
+      if (c == '\r') continue;
+      if (c == '\n') {
+        line[n] = 0;
+        if (n) {
+          Serial.print("run: bootloader said ");
+          Serial.println(line);
+        }
+        n = 0;
+        if (strstr(line, "OK-Running") || strstr(line, "ERR-no")) break;
+        continue;
+      }
+      if (n < sizeof line - 1) line[n++] = c;
+    }
+  }
+  delay(200);                       // app boots and re-inits its UART @115200
   Serial1.end();                    // release; relay() re-begins fresh @115200
   pinMode(kPinBoot, INPUT);
   pinMode(kPinResetN, INPUT);
@@ -303,16 +337,28 @@ static void cmd_diag(void) {
   ax_release_debug_bus();
   ax_uart_boot_dance();          // proven dance: reset-settle, BOOT low -> bootloader
   Serial1.begin(38400, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
-  Serial.println("diag: [A] boot, no input (8s):");
-  dump_stream(8000, "A");
+  Serial.println("diag: [A] boot, no input (3s):");
+  dump_stream(3000, "A");
   Serial1.write('?');
   Serial1.flush();
-  dump_stream(2500, "B?");
+  dump_stream(1500, "B?");
   Serial1.write('R');
   Serial1.flush();
-  Serial.println("diag: [C] after R (8s):");
-  dump_stream(8000, "C");
   Serial1.end();
+  // Switch to the app's 115200 at once, so its boot banner and "radio ok" (or
+  // "radio init failed") are captured instead of lost during the baud change.
+  Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  Serial.println("diag: [C] app @115200 (5s):");
+  dump_stream(5000, "C");
+  Serial1.write('V');
+  Serial1.flush();
+  dump_stream(1500, "DV");
+  Serial1.write('P');
+  Serial1.flush();
+  dump_stream(1500, "EP");
+  Serial1.end();
+  pinMode(kPinBoot, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT_PULLUP);
   Serial.println("diag: done");
 }
 
