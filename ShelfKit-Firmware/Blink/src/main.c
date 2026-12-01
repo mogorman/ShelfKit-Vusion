@@ -117,6 +117,10 @@ void main(void)
         wait_ms(100);
         spi_init();
         epd_open();
+        /* epd_open()'s power-on (0x04) also waits on BUSY; if BUSY lies it
+         * returns after ~300 ms, before the booster reaches full VGH/VGL, so the
+         * refresh runs weak (partial/fading). Give the booster a fixed settle. */
+        wait_ms(1500);
         st = epd_clear(TEST_BW, TEST_RED);    /* planes + 0x12 refresh */
         /* If BUSY (PB2) is misread, epd_clear returns NONE after ~3 s and we
          * would power off mid-refresh, aborting the ~15 s waveform (partial
