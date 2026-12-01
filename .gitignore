@@ -33,6 +33,11 @@ Release/
 Shakedown/
 dump.hex
 
+# Per-build state that build-all.py rewrites every run; keeping it tracked made
+# local builds collide with pulls, so it is regenerated locally instead
+ShelfKit-Firmware/version.json
+ShelfKit-Firmware/build-log.md
+
 # AI related stuff
 .claude
 
