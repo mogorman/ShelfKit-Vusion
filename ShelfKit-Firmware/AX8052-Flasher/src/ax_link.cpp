@@ -2,7 +2,7 @@
 
 #include <Arduino.h>
 #include <driver/gpio.h>
-#include <esp_cpu.h>
+#include <xtensa/core-macros.h>
 
 #include "ax_pins.h"
 #include "soc/gpio_reg.h"
@@ -12,8 +12,8 @@
 // instead: F_CPU is the 240 MHz default this flasher runs at.
 static inline void half_delay(void) {
   const uint32_t cycles = (uint32_t)(kClockHalfUs * (F_CPU / 1000000U));
-  uint32_t start = (uint32_t)esp_cpu_get_ccount();
-  while ((uint32_t)esp_cpu_get_ccount() - start < cycles) {
+  uint32_t start = (uint32_t)XTHAL_GET_CCOUNT();
+  while ((uint32_t)XTHAL_GET_CCOUNT() - start < cycles) {
   }
 }
 
