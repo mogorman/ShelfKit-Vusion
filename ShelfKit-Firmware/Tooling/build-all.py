@@ -502,13 +502,16 @@ def bundle(app_hex: Path, boot_hex: Path, out_dir: Path, version: str | None, st
 
 
 def app_code(app_hex: Path, out_dir: Path, version: str | None, stem: str) -> Path:
-    """The application without its 0x0000 reset vector.
+    """The application as its own linker output (0x0000 reset jump + code).
 
-    Flashed on top of an already-present bootloader: it updates the app code and
-    re-points the bootloader's jump vector at the app entry (0xD7FE, as OTA does),
-    but leaves the 0x0000 reset jump (the bootloader's) alone - so the chip still
-    boots through the bootloader. Use it to refresh the app without re-flashing
-    the bootloader. Flash the -full image first to lay down the bootloader.
+    Flash it over the serial bootloader (axsem-flasher --esp32), never with a
+    debug adapter. The bootloader's flash_line() decodes the 0x0000 reset jump
+    to set the jump vector at 0xD7FE and leaves 0x0000 pointing at itself (the
+    K-erase re-writes it), so the chip still boots through the bootloader and
+    OTA keeps working - only the app is refreshed. The 0x0000 vector is NOT
+    dropped: without it flash_line() never sets 0xD7FE and the chip reports
+    ERR-no Application. A debug adapter would write 0x0000 -> app and bypass
+    the bootloader instead.
     """
     app = read_hex(app_hex)
     if not app:
@@ -516,20 +519,16 @@ def app_code(app_hex: Path, out_dir: Path, version: str | None, stem: str) -> Pa
     if app.get(0) != 0x02:
         raise SystemExit(f"{app_hex}: the application does not start with a reset jump")
     entry = (app[1] << 8) | app[2]
-    app = {a: b for a, b in app.items() if a > 2}      # drop 0x0000..0x0002
     if any(a >= BOOT_BASE for a in app):
         raise SystemExit(f"{app_hex}: the application runs into the bootloader at 0x{BOOT_BASE:04X}")
     if APP_VECTOR in app or APP_VECTOR + 1 in app:
         raise SystemExit(f"the app collides with the jump vector at 0x{APP_VECTOR:04X}")
 
-    cells = dict(app)
-    cells[APP_VECTOR] = entry & 0xFF
-    cells[APP_VECTOR + 1] = entry >> 8
     target = out_dir / f"{build_stem(stem, version)}.hex"
-    target.write_text(write_hex(cells), encoding="utf-8")
-    print(f"\n=== app without 0x0000 (flash over an existing bootloader) ===")
-    print(f"  {display(target)}  (app 0x0003..0x{max(app):04X}, entry 0x{entry:04X}, "
-          f"vector 0x{APP_VECTOR:04X}; 0x0000 left to the bootloader)")
+    target.write_text(write_hex(app), encoding="utf-8")
+    print(f"\n=== app for the serial bootloader (0x0000 kept so it sets 0xD7FE) ===")
+    print(f"  {display(target)}  (entry 0x{entry:04X}; flash via axsem-flasher --esp32, "
+          f"NOT a debug adapter)")
     return target
 
 
