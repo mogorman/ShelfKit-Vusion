@@ -328,7 +328,12 @@ class AxsemFlasher:
                 print(f"  {ln}")
             return False
         if "Bootloader" not in text:
-            print("warning: no banner after programming; replies were not verified")
+            # A live bootloader always answers '?'. No banner means the hex lines
+            # never reached it (dead relay, wrong mode) - the chip still holds
+            # the OLD application, so report failure instead of pretending.
+            print("error: no bootloader banner after programming - the image was"
+                  " probably NOT written; the chip still runs the old app")
+            return False
         return True
     
     def flash(self, hex_file_path):
