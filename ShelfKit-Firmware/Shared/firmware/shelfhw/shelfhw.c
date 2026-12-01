@@ -440,10 +440,10 @@ void shelfhw_init(void)
 
 #if SHELF_WAKE_LPXOSC
     /* 20 MHz FRC oscillator slaved to the 32 kHz LPXOSC crystal - the AXSEM
-     * bootloader's sequence, needed for an exact 38400 baud. Only for boards
-     * that actually have the 32 kHz crystal (the tag). The hub has none, so
-     * slaving the FRC to it lands at the wrong frequency and garbles the
-     * 115200 log UART; the hub keeps the factory FRC trim instead (below). */
+     * bootloader's sequence, needed for an exact 38400 baud. Vusion and
+     * Vusion-Hub are the same PCB (Documentation/signal-list.md: the crystal is
+     * on PA3/PA4), so both boards have it; only a build for a board without it
+     * should take the free-running branch below. */
     FRCOSCREF = 19531;
     FRCOSCKFILT = 2800;
     LPXOSCGM = 0x90;
@@ -471,8 +471,24 @@ void shelfhw_init(void)
     OSCCALIB = 0x01;
     IE_5 = 1;
     do {
+#if defined(SHELF_FRC_CAL_GUARD)
+        /* Mirror the bootloader's bounded wait: if the 32 kHz crystal never
+         * answers (a board without it), proceed instead of hanging the boot. */
+        {
+            uint16_t guard = 0xFFFF;
+            for (;;) {
+                uint8_t oc = OSCCALIB;
+                if (oc & 0x40)
+                    break;
+                if (!--guard)
+                    break;
+                enter_standby();
+            }
+        }
+#else
         while (!(OSCCALIB & 0x40))
             enter_standby();
+#endif
         (void)FRCOSCFREQ1;
     } while (--i);
     IE_5 = 0;
