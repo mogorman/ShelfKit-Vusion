@@ -1,27 +1,38 @@
 /**
  * @file main.c
- * @brief Panel bring-up: init once, then sweep the four plane fills to find white.
+ * @brief Panel bring-up: clear the e-paper with one fixed fill, blink the result.
  *
- * The refresh runs (commands land, BUSY cycles) but the glass stays black, so the
- * black/white or red plane polarity is not what we assume. This keeps the panel
- * initialised and powered (no per-cycle reset/sleep, which was flaky) and cycles
- * the four BW/RED fills, blinking the combo number (1..4) then the refresh result.
- * Whichever combo turns the glass white is the correct blank.
+ * The panel responds (commands land, BUSY cycles) but does not blank correctly,
+ * so we try ONE plane fill per build and walk through them over time. Change
+ * TEST_BW / TEST_RED below and reflash:
  *
- * Why turn_off_xosc(): the AX8052 bootloader enables the MCU fast XOSC
- * (OSCFORCERUN bit 2) on every reset; it drives PA0/PA1, this board's panel D/C
- * and chip select. Left on, it corrupts every panel command. The tag disables it.
+ *     TEST_BW, TEST_RED
+ *       0xFF, 0xFF   what the tag calls "clean white"
+ *       0x00, 0x00   fully inverted
+ *       0x00, 0xFF   BW inverted, red as-is
+ *       0xFF, 0x00   BW as-is, red inverted
+ *
+ * The clock is the tag's: the 20 MHz FRC slaved to the 32 kHz crystal on PA3/PA4
+ * (shelfhw_init's SHELF_WAKE_LPXOSC branch). The bootloader hands over with the
+ * FRC slaved to a reference this board never enables, so without this the FRC -
+ * and the SPI clock - drifted, and only the top of the panel updated. turn_off_xosc
+ * also matters: the bootloader leaves the MCU XOSC driving PA0/PA1 (panel D/C, CS).
  *
  * The white LED is PB0 - not a debug/UART pin - so it reads out while the ESP32
  * debug rig is attached. No radio/UART: PB5 is panel RST and host UART RX here.
  */
 #include <ax8052f143.h>
+#include <libmf.h>
 #include <libmftypes.h>
 #include <libmfflash.h>
 #include "epd.h"
 #include "spi.h"
 #include "pwr.h"
 #include "board.h"
+
+/* The one fill to try. Change these to walk the four combinations. */
+#define TEST_BW   0xFF
+#define TEST_RED  0xFF
 
 static void wait_ms(uint16_t ms)
 {
@@ -37,7 +48,6 @@ static void led(int on)
         PORTB &= (uint8_t)~0x01;
 }
 
-/* Blink a small count, then leave the LED off. */
 static void blink(uint8_t n)
 {
     uint8_t k;
@@ -50,30 +60,35 @@ static void blink(uint8_t n)
     }
 }
 
-/* Plane fills to try: which one gives a white screen. */
-static const uint8_t combos[4][2] = {
-    {0xFF, 0xFF},   /* what the tag calls "clean white" */
-    {0x00, 0x00},   /* fully inverted */
-    {0x00, 0xFF},   /* BW inverted, red as-is */
-    {0xFF, 0x00},   /* BW as-is, red inverted */
-};
-
 void main(void)
 {
-    uint8_t n;
+    uint8_t i;
     uint8_t st;
+    uint16_t guard;
 
-    flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
-    CLKCON = 0x00;               /* CPU on FRC, no prescaler */
-
-    /* The bootloader hands over with FRCOSCCONFIG slaved to the 32 kHz LPOSC
-     * reference, but Blink never enables that crystal (ANALOGA). Left alone the
-     * FRC's loop chases a dead reference and drifts, so the SPI clock drifts mid
-     * transfer and only the top of the panel updates. Free-run on the factory
-     * trim instead (this is shelfhw_init()'s no-crystal branch). */
-    FRCOSCCONFIG = CLKSRC_FRCOSC;
-
-    turn_off_xosc();             /* bootloader leaves XOSC on PA0/PA1 = panel D/C, CS */
+    /* 20 MHz FRC slaved to the 32 kHz LPXOSC crystal (PA3/PA4) - the tag's
+     * clock, needed so the SPI bitrate is stable and correct. */
+    ANALOGA |= 0x18;                 /* enable the PA3/PA4 crystal */
+    flash_apply_calibration();
+    CLKCON = 0x00;
+    FRCOSCREF = 19531;
+    FRCOSCKFILT = 2800;
+    LPXOSCGM = 0x90;
+    OSCFORCERUN |= 0x08;             /* force the 32 kHz LPX crystal */
+    turn_off_xosc();                 /* bootloader leaves XOSC on PA0/PA1 = panel D/C, CS */
+    FRCOSCCONFIG = (6 << 3) | CLKSRC_LPXOSC;
+    WTCFGB = (1 << 3) | CLKSRC_LPXOSC;
+    i = 128;
+    OSCCALIB = 0x01;
+    IE_5 = 1;
+    do {
+        guard = 0xFFFF;              /* bounded: proceed if the crystal never answers */
+        while (!(OSCCALIB & 0x40) && --guard)
+            enter_standby();
+        (void)FRCOSCFREQ1;
+    } while (--i);
+    IE_5 = 0;
+    OSCCALIB = 0x00;
 
     /* Park the on-die AX5043 off the shared SPI bus (see shelfhw_init). */
     DPS = 0;
@@ -85,7 +100,7 @@ void main(void)
     DIRB |= 0x01;                /* white LED output */
     led(0);
 
-    /* Bring the panel up once and keep it powered for the whole sweep. */
+    /* Bring the panel up once and keep it powered. */
     pwr_init();
     pwr_on();
     wait_ms(100);
@@ -93,12 +108,8 @@ void main(void)
     epd_open();
 
     for (;;) {
-        for (n = 0; n < 4; n++) {
-            st = epd_clear(combos[n][0], combos[n][1]);   /* planes + 0x12 refresh */
-            blink(n);                                     /* combo number 1..4 */
-            wait_ms(1000);
-            blink(st);                                    /* result: 1 NONE, 2 DONE, 3 TIMEOUT */
-            wait_ms(3000);                                /* look at the glass */
-        }
+        st = epd_clear(TEST_BW, TEST_RED);    /* planes + 0x12 refresh */
+        blink(st);                            /* 1 NONE, 2 DONE, 3 TIMEOUT */
+        wait_ms(3000);
     }
 }
