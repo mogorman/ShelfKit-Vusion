@@ -181,7 +181,7 @@ def expect(port, cmd, seconds, needle, count=1):
     return transact(port, cmd, seconds, done)
 
 
-def expect_retry(port, cmd, seconds, needle, count=1, retries=3):
+def expect_retry(port, cmd, seconds, needle, count=1, retries=3, stats=None):
     """expect(), re-sent after a stall or link error.
 
     A timed-out or desynced chunk is safe to repeat: the ESP32 re-enters debug and
@@ -198,6 +198,8 @@ def expect_retry(port, cmd, seconds, needle, count=1, retries=3):
                 raise
             reason = "timeout" if isinstance(exc, TimeoutError) else str(exc)
             print("  retry %d/%d after %s" % (attempt, retries, reason))
+            if stats is not None:
+                stats["retries"] += 1
             time.sleep(2.0)
             drain(port)
 
@@ -288,20 +290,35 @@ def read_memory(port, addr, length, out_path):
 
 
 def program(port, addr, data, steps, retries=3):
-    expect_retry(port, "unlock", 20, "unlocked 1", retries=retries)
+    stats = {"retries": 0}
+
+    t = time.monotonic()
+    expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
+    unlock_s = time.monotonic() - t
+
+    t = time.monotonic(); write_blocks = 0; write_max = 0.0
     off = 0
     while off < len(data):
         n = min(CHUNK, len(data) - off)
         chunk = data[off:off + n]
         if any(b != 0xFF for b in chunk):  # an erased region is already FF; skip the pad
+            tb = time.monotonic()
             hex_bytes = "".join("%02X" % b for b in chunk)
-            expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok", retries=retries)
+            expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok", retries=retries, stats=stats)
+            dt = time.monotonic() - tb
+            if dt > write_max:
+                write_max = dt
+            write_blocks += 1
         off += n
+    write_s = time.monotonic() - t
+
+    t = time.monotonic(); verify_blocks = 0; verify_max = 0.0
     off = 0
     while off < len(data):
         n = min(CHUNK, len(data) - off)
         chunk = data[off:off + n]
         if any(b != 0xFF for b in chunk):  # trust the verified erase for all-FF regions
+            tb = time.monotonic()
             reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % (addr + off))
             back = parse_dump(reply)
             if len(back) != n:
@@ -309,8 +326,17 @@ def program(port, addr, data, steps, retries=3):
             for i in range(n):
                 if back[i] != chunk[i]:
                     raise ValueError("mismatch at %04X: flash %02X image %02X" % (addr + off + i, back[i], chunk[i]))
+            dt = time.monotonic() - tb
+            if dt > verify_max:
+                verify_max = dt
+            verify_blocks += 1
         off += n
+    verify_s = time.monotonic() - t
+
     print("image matches")
+    print("flash timing: unlock %.2fs | program %.2fs (%d blocks, slowest %.2fs) | "
+          "verify %.2fs (%d blocks, slowest %.2fs) | retries %d"
+          % (unlock_s, write_s, write_blocks, write_max, verify_s, verify_blocks, verify_max, stats["retries"]))
     if steps:
         expect(port, "steps %X" % steps, 40, "pc ", steps + 1)
 
