@@ -17,6 +17,7 @@ struct RunOps {
 
 void ax_pins_begin(void);
 void ax_enter_debug(void);
+void ax_enter_debug_noreset(void);   // attach the debug port, no reset pulse
 void ax_leave_debug(void);
 void ax_loopback(uint8_t out[3]);
 int ax_capture(uint8_t* bits, int n, int open_drain);

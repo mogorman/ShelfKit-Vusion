@@ -564,6 +564,23 @@ def uart_bridge(port, seconds=10):
             sys.stdout.flush()
 
 
+def pcr(port, seconds=15):
+    """Post-mortem on the running app: send 'pcr' and dump the output.
+
+    The ESP32 halts the core WITHOUT a reset and reports the PC plus the
+    UART/baud-timer/stack SFRs. Use after 'bridge' (or the server's --bridge)
+    once the app has gone silent: the PC says which loop owns the core, and
+    the U0/T0 registers say whether the transmitter's clock is still alive.
+    """
+    port.write("pcr\n")
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        d = port.read_some()
+        if d:
+            sys.stdout.write(d.decode("latin1"))
+            sys.stdout.flush()
+
+
 def diag(port, seconds=30):
     """Send 'diag' to the ESP32 and dump its raw output for `seconds`.
 
@@ -615,6 +632,8 @@ def run_command(port, args):
         expect(port, "pc", 20, "pc ")
     elif cmd == "readpcon":
         expect(port, "pcon", 20, "pcon ")
+    elif cmd == "pcr":
+        pcr(port)
     elif cmd == "reset":
         expect(port, "reset", 20, "pc ")
     elif cmd == "step":
@@ -706,7 +725,8 @@ def build_parser():
 
     sub.add_parser("erase", help="secure-erase the main flash and the debug key")
     sub.add_parser("pc", help="print the program counter")
-    sub.add_parser("readpcon", help="read PCON (0xA8): WDTRESET/SWRESET status of the last reset")
+    sub.add_parser("readpcon", help="read PCON (0x87): WDTRESET/SWRESET status of the last reset")
+    sub.add_parser("pcr", help="post-mortem: halt the RUNNING core (no reset), pc + uart/timer sfrs")
     sub.add_parser("reset", help="reset the CPU, leave it halted, print the counter")
     sub.add_parser("step", help="execute one instruction and print the counter")
     steps = sub.add_parser("steps", help="reset, then step N times, in one session")

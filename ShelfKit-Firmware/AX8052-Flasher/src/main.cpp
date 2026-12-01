@@ -39,7 +39,8 @@ static void print_help(void) {
   Serial.println("flashboot          flash the built-in bootloader (no serial data)");
   Serial.println("erase              opcode 0x54 once, then poll for 0x01");
   Serial.println("pc                 read the program counter");
-  Serial.println("pcon               read PCON (0xA8): WDTRESET/SWRESET status of the last reset");
+  Serial.println("pcon               read PCON (0x87): WDTRESET/SWRESET status of the last reset");
+  Serial.println("pcr                post-mortem: halt the RUNNING core (no reset), pc + uart/timer sfrs");
   Serial.println("reset              CPU reset, stays halted");
   Serial.println("step               one instruction, then PC");
   Serial.println("steps <n>          reset, then n steps, hex 1..10");
@@ -748,15 +749,16 @@ static void cmd_pc(void) {
   ax_leave_debug();
 }
 
-// Read PCON (0xA8) while the core is halted: one injected MOV WBTEST,PCON
-// (85 A8 8F) stages it into the WBTEST SFR the link already reports, so the
+// Read PCON (0x87) while the core is halted: one injected MOV WBTEST,PCON
+// (85 87 8F) stages it into the WBTEST SFR the link already reports, so the
 // exec reply carries the live value. Diagnostic: bit 5 WDTRESET vs bit 0..3
 // status tells which reset is driving a boot loop. Halts the running app, so it
 // reads the register at the instant of halt.
+// (0xA8 is IE on this part - an earlier revision read it here by mistake.)
 static void cmd_pcon(void) {
   ConnectSession session(g_key);
   if (!connect_for_access(&session, "pcon")) return;
-  const uint8_t insn[3] = {0x85, 0xA8, 0x8F};
+  const uint8_t insn[3] = {0x85, 0x87, 0x8F};
   std::vector<Op> ops;
   append_exec(&ops, insn, 3);
   RunOps ran = ax_run(ops);
@@ -766,6 +768,51 @@ static void cmd_pcon(void) {
     return;
   }
   Serial.printf("pcon %02X\n", ran.replies[0]);
+  ax_leave_debug();
+}
+
+// Post-mortem: attach WITHOUT the reset pulse, halt the running core, and read
+// the PC plus the UART, baud-timer, clock and stack SFRs. For an app wedged
+// with its serial line dead this is the only way to ask where it is stuck:
+// a PC inside log_putc means the transmitter never empties (T0* shows why),
+// a PC anywhere else says which loop owns the core. T0CNT is read twice; a
+// change between the two reads means the baud clock is still ticking.
+static void cmd_pcr(void) {
+  struct Sfr {
+    const char* name;
+    uint8_t addr;
+  };
+  static const Sfr sfrs[] = {
+      {"SP", 0x81},       {"PCON", 0x87},      {"IE", 0xA8},        {"CLKCON", 0xC6},
+      {"U0CTRL", 0xE4},   {"U0STATUS", 0xE5},  {"U0SHREG", 0xE6},   {"U0MODE", 0xE7},
+      {"T0CLKSRC", 0x9A}, {"T0MODE", 0x99},    {"T0PERIOD0", 0x9E}, {"T0PERIOD1", 0x9F},
+      {"T0CNT0", 0x9C},   {"T0CNT1", 0x9D},   {"T0STATUS", 0x9B},
+      {"T0CNT0b", 0x9C},  {"T0CNT1b", 0x9D},
+  };
+  const int count = (int)(sizeof sfrs / sizeof sfrs[0]);
+  ax_enter_debug_noreset();
+  ConnectSession session(g_key);
+  if (!connect_for_access(&session, "pcr")) {
+    ax_leave_debug();
+    return;
+  }
+  print_pc();
+  std::vector<Op> ops;
+  for (int i = 0; i < count; i++) {
+    const uint8_t insn[3] = {0x85, sfrs[i].addr, 0x8F};   // MOV WBTEST,<sfr>
+    append_exec(&ops, insn, 3);
+  }
+  RunOps ran = ax_run(ops);
+  if (!ran.ok) {
+    Serial.println(ran.error ? ran.error : "pcr replies");
+    ax_leave_debug();
+    return;
+  }
+  if ((int)ran.replies.size() < 2 * count)
+    Serial.printf("pcr: short reply (%u of %d)\n", (unsigned)ran.replies.size(), 2 * count);
+  for (int i = 0; i < count && 2 * i < (int)ran.replies.size(); i++)
+    Serial.printf("pcr %-9s %02X\n", sfrs[i].name, ran.replies[2 * i]);
+  Serial.println("pcr: core left halted; 'run' or 'bridge' restarts it");
   ax_leave_debug();
 }
 
@@ -978,6 +1025,10 @@ static void handle_line(char* line) {
   }
   if (strcmp(cmd, "pcon") == 0) {
     cmd_pcon();
+    return;
+  }
+  if (strcmp(cmd, "pcr") == 0) {
+    cmd_pcr();
     return;
   }
   if (strcmp(cmd, "reset") == 0) {

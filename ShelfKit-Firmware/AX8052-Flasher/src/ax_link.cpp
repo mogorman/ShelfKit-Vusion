@@ -147,6 +147,14 @@ void ax_enter_debug(void) {
   }
 }
 
+// Take the debug port without resetting the chip: the running core keeps
+// running until the connect session halts it. A post-mortem on a wedged app -
+// ax_enter_debug's reset pulse would destroy exactly the state being asked for.
+void ax_enter_debug_noreset(void) {
+  digitalWrite(kPinDbgEn, HIGH);
+  delay(2);   // PB6/PB7 leave GPIO service and become the debug lines
+}
+
 void ax_leave_debug(void) {
   set_oe_released(1);
   pinMode(kPinDataOut, OUTPUT);
