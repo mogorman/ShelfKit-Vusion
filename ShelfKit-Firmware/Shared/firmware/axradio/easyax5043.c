@@ -1724,6 +1724,11 @@ uint8_t axradio_init(void)
 #ifdef SHELF_RADIO_IRQ_TIMEOUT
 	if (axradio_wait_for_xtal()) {
 		radio_write8(AX5043_REG_IRQMASK1, 0x00);
+		/* The AX5043 can leave its IRQ line asserted when a wait times out; with
+		 * IE_4 still enabled the ISR re-enters on every EA window and a
+		 * back-to-back storm smashes the stack as sl_init returns (the app was
+		 * crashing into the bootloader region). Disable it before returning. */
+		disable_radio_interrupt_in_mcu_pin();
 		return AXRADIO_ERR_TIMEOUT;
 	}
 #else
@@ -1766,6 +1771,7 @@ uint8_t axradio_init(void)
 			if ((uint16_t)(wtimer0_curtime() - axradio_wait_t0) >= AXRADIO_IRQ_WAIT_TICKS) {
 				axradio_trxstate = trxstate_off;
 				radio_write8(AX5043_REG_IRQMASK1, 0x00);
+				disable_radio_interrupt_in_mcu_pin();
 				exit_critical(crit);
 				return AXRADIO_ERR_RANGING;
 			}
