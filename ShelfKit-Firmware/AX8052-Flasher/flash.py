@@ -317,12 +317,6 @@ def _relay_enter(port):
     drain(port)
 
 
-def _relay_exit(port):
-    port.write("Q\n")
-    time.sleep(0.3)
-    drain(port)
-
-
 def _read_line(port, seconds):
     deadline = time.monotonic() + seconds
     buf = ""
@@ -342,7 +336,8 @@ def uart_flash(port, hex_path, line_delay=0.01):
     The `uart` console command makes the ESP32 enter the AX8052 bootloader and
     relay this port to its UART0 at 38400. We then speak the bootloader protocol
     directly (same as axsem-flasher.py): ? -> banner, K -> erase OK, hex lines,
-    R -> run. A lone Q closes the relay and returns to the flasher console.
+    R -> run. The relay is fully transparent and has no exit; it ends when the
+    ESP32 is physically reset.
     """
     if not os.path.isfile(hex_path):
         raise ValueError("hex file not found: %s" % hex_path)
@@ -352,37 +347,34 @@ def uart_flash(port, hex_path, line_delay=0.01):
         raise ValueError("empty hex file")
 
     _relay_enter(port)
-    try:
-        banner = ""
-        for _ in range(3):
-            port.write("?")
-            banner = _read_line(port, 3)
-            if banner:
-                sys.stdout.write(banner)
-                if not banner.endswith("\n"):
-                    sys.stdout.write("\n")
-            if "Bootloader" in banner:
-                break
-        if "Bootloader" not in banner:
-            raise RuntimeError("no bootloader banner (chip not in boot mode, or TX not wired back)")
-        port.write("K")
-        reply = _read_line(port, 30)
-        if reply:
-            sys.stdout.write(reply)
-            if not reply.endswith("\n"):
+    banner = ""
+    for _ in range(3):
+        port.write("?")
+        banner = _read_line(port, 3)
+        if banner:
+            sys.stdout.write(banner)
+            if not banner.endswith("\n"):
                 sys.stdout.write("\n")
-        if "OK" not in reply:
-            raise RuntimeError("erase not confirmed: %r" % reply.strip())
-        print("programming %d hex lines" % len(lines))
-        for ln in lines:
-            port.write(ln + "\n")
-            time.sleep(line_delay)
-        time.sleep(0.2)
-        port.write("R")
-        time.sleep(0.3)
-        print("done")
-    finally:
-        _relay_exit(port)
+        if "Bootloader" in banner:
+            break
+    if "Bootloader" not in banner:
+        raise RuntimeError("no bootloader banner (chip not in boot mode, or TX not wired back)")
+    port.write("K")
+    reply = _read_line(port, 30)
+    if reply:
+        sys.stdout.write(reply)
+        if not reply.endswith("\n"):
+            sys.stdout.write("\n")
+    if "OK" not in reply:
+        raise RuntimeError("erase not confirmed: %r" % reply.strip())
+    print("programming %d hex lines" % len(lines))
+    for ln in lines:
+        port.write(ln + "\n")
+        time.sleep(line_delay)
+    time.sleep(0.2)
+    port.write("R")
+    time.sleep(0.3)
+    print("done")
 
 
 def uart_probe(port):
@@ -392,21 +384,18 @@ def uart_probe(port):
     PB3/PB4/PB5 wiring. Fails if the banner lacks 'Bootloader'.
     """
     _relay_enter(port)
-    try:
-        banner = ""
-        for _ in range(3):
-            port.write("?")
-            line = _read_line(port, 3)
-            if line:
-                sys.stdout.write(line if line.endswith("\n") else line + "\n")
-            if "Bootloader" in line:
-                banner = line
-                break
-        if "Bootloader" not in banner:
-            raise RuntimeError("no bootloader banner (check the PB3/PB4/PB5 wiring, or the chip has no bootloader yet)")
-        print("banner OK -- chip is in the bootloader")
-    finally:
-        _relay_exit(port)
+    banner = ""
+    for _ in range(3):
+        port.write("?")
+        line = _read_line(port, 3)
+        if line:
+            sys.stdout.write(line if line.endswith("\n") else line + "\n")
+        if "Bootloader" in line:
+            banner = line
+            break
+    if "Bootloader" not in banner:
+        raise RuntimeError("no bootloader banner (check the PB3/PB4/PB5 wiring, or the chip has no bootloader yet)")
+    print("banner OK -- chip is in the bootloader")
 
 
 def uart_raw(port, seconds=9):
@@ -417,15 +406,12 @@ def uart_raw(port, seconds=9):
     one-line-per-pass parsing.
     """
     _relay_enter(port)
-    try:
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            d = port.read_some()
-            if d:
-                sys.stdout.write(d.decode("latin1"))
-                sys.stdout.flush()
-    finally:
-        _relay_exit(port)
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        d = port.read_some()
+        if d:
+            sys.stdout.write(d.decode("latin1"))
+            sys.stdout.flush()
 
 
 def uart_bridge(port, seconds=10):

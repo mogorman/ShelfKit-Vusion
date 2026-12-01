@@ -40,7 +40,7 @@ static void print_help(void) {
   Serial.println("trace              CLK, DBG_EN, RESET_N, DATA during status");
   Serial.println("sense              read CLK, DATA, DBG_EN, RESET_N only");
   Serial.println("scan               read header pins only");
-  Serial.println("uart               enter the bootloader, relay the console to UART0 (Q to exit)");
+  Serial.println("uart               enter the bootloader, relay the console to UART0 (reset to exit)");
   Serial.println("bridge             transparent console<->UART0 @115200 (hub app), until reboot");
   Serial.println("Do not power the AX8052 from 5 V.");
 }
@@ -168,26 +168,18 @@ static void ax_release_debug_bus(void) {
 }
 
 // Relay the PC console to the AX8052 bootloader over UART1 (PB4 TX / PB5 RX).
-// The PC drives the bootloader protocol (? / K / hex / R) through this relay; a
-// lone 'Q' on the PC side closes it and returns to the flasher console.
+// The PC drives the bootloader protocol (? / K / hex / R) through this relay.
+// Fully transparent (no exit byte); it ends when the ESP32 is physically reset.
 static void cmd_uart(void) {
   ax_release_debug_bus();
   Serial.println("uart: entering bootloader (BOOT low over reset), relaying UART0 at 38400");
   ax_uart_boot_dance();
   Serial1.begin(38400, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
-  Serial.println("uart: relaying, send a lone Q to exit");
+  Serial.println("uart: relaying (reset the ESP32 to exit)");
+  // No exit sentinel: fully transparent. Runs until the ESP32 is physically
+  // reset, which drops loop() back to the flasher console.
   for (;;) {
-    if (Serial.available()) {
-      int c = Serial.read();
-      if (c == 'Q') {
-        Serial1.flush();
-        Serial1.end();
-        ax_pins_begin();  // restore debug pins for the next command
-        Serial.println("uart: relay closed");
-        return;
-      }
-      Serial1.write((uint8_t)c);
-    }
+    if (Serial.available()) Serial1.write((uint8_t)Serial.read());
     while (Serial1.available()) Serial.write(Serial1.read());
     delay(1);
   }
