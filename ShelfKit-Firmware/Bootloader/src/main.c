@@ -206,6 +206,7 @@ static int8_t flash_line(void)
     uint16_t addr;
     uint8_t cnt = line_buffer[0];
     int8_t st;
+    int8_t verr = 0;
     if (!cnt)
         return 0;
     addr = line_buffer[1];
@@ -237,8 +238,8 @@ static int8_t flash_line(void)
                 flash_lock();
                 return st;
             }
-            if (((uint16_t)NVDATA1) ^ NVDATA0 ^ jmp_vector)
-                goto cmperr;
+            if ((((uint16_t)NVDATA1 << 8) | NVDATA0) != jmp_vector)
+                verr = -6;
             continue;
         }
         NVADDR0 = (uint8_t)addr & (uint8_t)~1;
@@ -290,7 +291,7 @@ static int8_t flash_line(void)
         switch (ch) {
         case '\n':
         case '\r':
-            return st;
+            return verr ? verr : st;
 
         case ' ':
         case '\t':

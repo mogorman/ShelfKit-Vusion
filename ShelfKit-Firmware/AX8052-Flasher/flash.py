@@ -487,6 +487,23 @@ def uart_flash(port, hex_path, line_delay=0.01):
         port.write(ln + "\n")
         time.sleep(line_delay)
     time.sleep(0.2)
+    # A rejected record prints "ERR-..." and success prints nothing.  '?'
+    # guarantees a banner after everything sent has been processed, so any
+    # queued ERR lines arrive before it.
+    port.write("?")
+    text = ""
+    end = time.monotonic() + 2.5
+    while time.monotonic() < end:
+        chunk = port.read_some()
+        if chunk:
+            text += chunk.decode("ascii", "replace")
+            if "Bootloader" in text:
+                break
+        else:
+            time.sleep(0.02)
+    errors = [ln.strip() for ln in text.splitlines() if "ERR-" in ln]
+    if errors:
+        raise RuntimeError("bootloader rejected the image: " + "; ".join(errors))
     port.write("R")
     time.sleep(0.3)
     print("done")

@@ -260,6 +260,33 @@ class AxsemFlasher:
             self.program_hex_line(line.strip())
         
         return True
+
+    def check_programming(self):
+        # A rejected record prints "ERR-..." and success prints nothing.  Send
+        # '?' so a banner is guaranteed after everything already sent has been
+        # processed; any queued ERR lines arrive before it.  Without this the
+        # flasher used to report success even when the bootloader refused a
+        # record (the old 0xD7FE verify bug did exactly that).
+        if self.open_loop:
+            return True
+        self.serial.write(b"?")
+        deadline = time.monotonic() + 2.5
+        text = ""
+        while time.monotonic() < deadline:
+            line = self.serial.readline().decode('utf-8', errors='ignore')
+            if line:
+                text += line
+                if "Bootloader" in line:
+                    break
+        errors = [ln.strip() for ln in text.splitlines() if "ERR-" in ln]
+        if errors:
+            print("Bootloader rejected the image:")
+            for ln in errors:
+                print(f"  {ln}")
+            return False
+        if "Bootloader" not in text:
+            print("warning: no banner after programming; replies were not verified")
+        return True
     
     def flash(self, hex_file_path):
         if not self.validate_bootloader():
@@ -279,6 +306,11 @@ class AxsemFlasher:
         
         print("Hex file programmed")
         time.sleep(0.1)
+
+        if not self.check_programming():
+            print("Not starting the application because the bootloader rejected data")
+            self.close()
+            return False
         
         self.run_application()
         time.sleep(0.1)
