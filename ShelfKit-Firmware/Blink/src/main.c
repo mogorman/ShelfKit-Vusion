@@ -27,8 +27,9 @@
 #include "pwr.h"
 #include "board.h"
 
-/* The one fill to try. Change these to walk the four combinations. */
-#define TEST_BW   0xFF
+/* The one fill to try. On this panel (FF,FF) renders BLACK (the glass got
+ * darker), so the BW plane is inverted and the white candidate is (00,FF). */
+#define TEST_BW   0x00
 #define TEST_RED  0xFF
 
 static void wait_ms(uint16_t ms)
