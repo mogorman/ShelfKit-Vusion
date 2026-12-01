@@ -526,8 +526,13 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
         break;
       }
       ran = ax_run(ops);
+      // Diagnostic: which sub-step is failing (run = the write command,
+      // readback = the read-verify of the just-written chunk). Distinguish a
+      // marginal flash-settle from a flaky append before "fixing" the timing.
+      Serial.printf("  w %04X a%d run=%d err=%s\n", (unsigned)(addr + off), attempt,
+                    ran.ok ? 1 : 0, ran.error ? ran.error : "-");
       if (ran.ok && take_code_bytes(ran.replies.empty() ? 0 : &ran.replies[0],
-                                    (int)ran.replies.size(), data + off, n, &err)) {
+                                     (int)ran.replies.size(), data + off, n, &err)) {
         ok = 1;
         break;
       }
@@ -542,7 +547,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
         Serial.printf("write fail at %04X: re-sync lost\n", (unsigned)(addr + off));
         break;
       }
-      delay(1 + (attempt < 4 ? attempt : 4));
+      delay(5 + (attempt < 4 ? attempt : 4));
     }
     if (!ok) {
       ax_leave_debug();
