@@ -31,12 +31,43 @@ static inline void half_delay(void) {
   }
 }
 
-static uint8_t read_bit(int pin);
+// Trim the cycle count once so a half period really is kClockHalfUs on this
+// board. getCpuFrequencyMhz() can disagree with the rate CCOUNT actually runs
+// at (and the loop has fixed overhead), which would silently stretch every
+// bit. Measure a run of half_delays with micros() (least-preempted of three
+// trials) and scale the count to hit the target.
+static void calibrate_half(void) {
+  static bool calibrated = false;
+  if (calibrated) return;
+  calibrated = true;
+  uint32_t cycles = half_cycles();
+  uint32_t best = 0;
+  for (int trial = 0; trial < 3; trial++) {
+    uint32_t t0 = (uint32_t)micros();
+    for (int i = 0; i < 5000; i++) {
+      uint32_t start = (uint32_t)XTHAL_GET_CCOUNT();
+      while ((uint32_t)XTHAL_GET_CCOUNT() - start < cycles) {
+      }
+    }
+    uint32_t dt = (uint32_t)micros() - t0;
+    if (best == 0 || dt < best) best = dt;
+  }
+  if (best > 0) {
+    uint64_t scaled = (uint64_t)g_half_cycles * 5000u * (uint32_t)kClockHalfUs / best;
+    if (scaled >= 50 && scaled < 1000000) g_half_cycles = (uint32_t)scaled;
+  }
+}
 
-// Cache the DATA line's pin mode so the hot path does not call the relatively
-// expensive pinMode()/gpio_pullup_en() once per byte. Tx frames drive it
-// open-drain; a sample or idle releases it to the pull-up. Re-learned whenever
-// the port is (re)initialised.
+static uint8_t read_bit(int pin);
+static inline void gpio_fast_write(int pin, int high);
+
+// Keep the DATA line in OUTPUT_OPEN_DRAIN for the whole operation instead of
+// switching INPUT_PULLUP<->OUTPUT per byte/sample. pinMode() on ESP32 is a
+// comparatively heavy call involving the IO-mux/peripheral manager; doing it
+// ~13 times per programmed word added seconds across a 64 KB image. An
+// open-drain output written high is high-Z (the pull-up holds the line, exactly
+// like INPUT_PULLUP), so "release" is now just a register write and sampling
+// still reads GPIO_IN.
 enum { kDataUnknown = 0, kDataDrive = 1, kDataRelease = 2 };
 static int g_data_mode = kDataUnknown;
 
@@ -44,13 +75,15 @@ static inline void data_set_drive(void) {
   if (g_data_mode == kDataDrive) return;
   pinMode(kPinDataIn, OUTPUT_OPEN_DRAIN);
   gpio_pullup_en((gpio_num_t)kPinDataIn);
+  gpio_fast_write(kPinDataIn, 1);   // idle high-Z until a Tx bit drives it
   g_data_mode = kDataDrive;
 }
 
+// High-Z (released) while keeping the open-drain mode: the chip can drive the
+// line and read_bit() sees it.
 static inline void data_set_release(void) {
-  if (g_data_mode == kDataRelease) return;
-  pinMode(kPinDataIn, INPUT_PULLUP);
-  g_data_mode = kDataRelease;
+  data_set_drive();
+  gpio_fast_write(kPinDataIn, 1);
 }
 
 static AxTrace* g_trace = 0;
@@ -171,6 +204,7 @@ void ax_pins_begin(void) {
   set_oe_released(1);
   digitalWrite(kPinResetN, HIGH);
   digitalWrite(kPinDbgEn, LOW);
+  calibrate_half();
 }
 
 void ax_report_clock(void) {
