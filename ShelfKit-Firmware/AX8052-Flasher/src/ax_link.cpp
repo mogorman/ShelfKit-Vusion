@@ -60,6 +60,7 @@ static uint8_t spin_bit(int pin) {
 // The build that returned a status byte samples at the end of the low half.
 static void pulse_clocks(uint32_t clocks, int sample, std::vector<uint8_t>* bits) {
   uint32_t i;
+  unsigned long t0 = millis();
   for (i = 0; i < clocks; i++) {
     clock_high();
     half_delay();
@@ -70,6 +71,11 @@ static void pulse_clocks(uint32_t clocks, int sample, std::vector<uint8_t>* bits
     } else {
       half_delay();
     }
+  }
+  // A single pulse_clocks taking >5s is the whole write stall; log the clock
+  // count so we know if it's a huge sample window or a hung line.
+  if (millis() - t0 > 5000) {
+    Serial.printf("  pulse %lu clocks %lums\n", (unsigned long)clocks, (unsigned long)(millis() - t0));
   }
 }
 

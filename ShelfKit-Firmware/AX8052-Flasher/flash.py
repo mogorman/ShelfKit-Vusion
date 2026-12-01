@@ -139,8 +139,9 @@ def drain(port):
             time.sleep(0.02)
 
 
-def transact(port, cmd, seconds, done):
-    print(">> " + cmd)
+def transact(port, cmd, seconds, done, quiet=False):
+    if not quiet:
+        print(">> " + cmd)
     port.write(cmd + "\n")
     deadline = time.monotonic() + seconds
     got = ""
@@ -150,7 +151,7 @@ def transact(port, cmd, seconds, done):
             got += chunk.decode("ascii", "replace")
             if failure_line(got) or done(got):
                 # The needle can land mid-stream (a read-back's first line, with
-                # 7 more lines still coming), so a single read drops stragglers.
+                # 7 more lines still coming), so a single read drops straggers.
                 # Drain until the port is quiet: the remaining bytes arrive over
                 # ~10 ms, so this costs little and never truncates a block.
                 drain_deadline = time.monotonic() + 1.0
@@ -161,38 +162,39 @@ def transact(port, cmd, seconds, done):
                         got += d.decode("ascii", "replace")
                     else:
                         break
-                sys.stdout.write(got)
-                if got and not got.endswith("\n"):
-                    sys.stdout.write("\n")
+                if not quiet:
+                    sys.stdout.write(got)
+                    if got and not got.endswith("\n"):
+                        sys.stdout.write("\n")
                 bad = failure_line(got)
                 if bad:
                     raise RuntimeError(bad)
                 return got
         time.sleep(0.04)
-    if got:
+    if got and not quiet:
         sys.stdout.write(got)
         if not got.endswith("\n"):
             sys.stdout.write("\n")
     raise TimeoutError("timeout waiting after %s" % cmd)
 
 
-def expect(port, cmd, seconds, needle, count=1):
+def expect(port, cmd, seconds, needle, count=1, quiet=False):
     def done(text):
         return text.count(needle) >= count
-    return transact(port, cmd, seconds, done)
+    return transact(port, cmd, seconds, done, quiet=quiet)
 
 
-def expect_retry(port, cmd, seconds, needle, count=1, retries=3, stats=None):
+def expect_retry(port, cmd, seconds, needle, count=1, retries=3, stats=None, quiet=False):
     """expect(), re-sent after a stall or link error.
 
     A timed-out or desynced chunk is safe to repeat: the ESP32 re-enters debug and
-    re-unlocks on every write, and the final read-back still has to match. The settle
-    delay lets a brown-out reboot finish re-bannering before the next attempt.
+    re-unlocks on every write, and the final read-back still has to match. The
+    settle delay lets a brown-out reboot finish re-bannering before the next attempt.
     """
     attempt = 0
     while True:
         try:
-            return expect(port, cmd, seconds, needle, count)
+            return expect(port, cmd, seconds, needle, count, quiet=quiet)
         except (TimeoutError, RuntimeError) as exc:
             attempt += 1
             if attempt > retries:
@@ -305,13 +307,17 @@ def program(port, addr, data, steps, retries=3):
         if any(b != 0xFF for b in chunk):  # an erased region is already FF; skip the pad
             tb = time.monotonic()
             hex_bytes = "".join("%02X" % b for b in chunk)
-            expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok", retries=retries, stats=stats)
+            expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok",
+                         retries=retries, stats=stats, quiet=True)
             dt = time.monotonic() - tb
             write_times.append((addr + off, dt))
             if dt > write_max:
                 write_max = dt
             write_blocks += 1
+            sys.stdout.write(".")
         off += n
+    sys.stdout.write("\n")
+    sys.stdout.flush()
     write_s = time.monotonic() - t
     for a, d in sorted(write_times, key=lambda x: x[1], reverse=True)[:5]:
         print("  slowest write %04X %.2fs" % (a, d))
@@ -327,7 +333,7 @@ def program(port, addr, data, steps, retries=3):
             # prints several rows; wait for the LAST row's address or we return
             # after the first 128 bytes.
             last = addr + off + ((n - 1) // 16) * 16
-            reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % last)
+            reply = expect(port, "read %04X %X" % (addr + off, n), 15 + (n * 8) // 100, "%04X:" % last, quiet=True)
             back = parse_dump(reply)
             if len(back) != n:
                 raise ValueError("read back %d bytes at %04X, expected %d" % (len(back), addr + off, n))
@@ -338,7 +344,10 @@ def program(port, addr, data, steps, retries=3):
             if dt > verify_max:
                 verify_max = dt
             verify_blocks += 1
+            sys.stdout.write(".")
         off += n
+    sys.stdout.write("\n")
+    sys.stdout.flush()
     verify_s = time.monotonic() - t
 
     print("image matches")

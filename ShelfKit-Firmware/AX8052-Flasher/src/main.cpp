@@ -867,6 +867,7 @@ void setup(void) {
   Serial.begin(115200);
   ax_pins_begin();
   delay(200);
+  Serial.println("AX8052 Flasher build 20261201-slowsub");
   print_help();
   print_pins();
 }
