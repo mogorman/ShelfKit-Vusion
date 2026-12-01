@@ -546,6 +546,10 @@ void main(void)
     log_banner();
 
     r = sl_init(SHELF_NODE_ID, SHELF_NET_ID, on_rx, on_done);
+    /* The radio bring-up runs the wake-up timer through standby, and the UART's
+     * baud timer can come back wrong; re-apply it before logging or taking host
+     * commands, exactly as the tag does after every Sleep wake. */
+    shelfhw_log_restart();
     if (r != AXRADIO_ERR_NOERROR) {
         log_puts("radio init failed, err=");
         log_dec(r);

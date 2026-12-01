@@ -376,6 +376,13 @@ static void log_uart_start(void)
 }
 #endif
 
+void shelfhw_log_restart(void)
+{
+#if SHELF_LOG_UART
+    log_uart_start();
+#endif
+}
+
 void shelfhw_init(void)
 {
     uint8_t i;
