@@ -2,11 +2,20 @@
 
 #include <Arduino.h>
 #include <driver/gpio.h>
+#include <esp_cpu.h>
 
 #include "ax_pins.h"
 #include "soc/gpio_reg.h"
 
-static void half_delay(void) { delayMicroseconds(kClockHalfUs); }
+// delayMicroseconds() calls esp_timer_get_time() in a loop; at 2-4 us that
+// costs more than the delay itself and dominated flashboot. Count CPU cycles
+// instead: F_CPU is the 240 MHz default this flasher runs at.
+static inline void half_delay(void) {
+  const uint32_t cycles = (uint32_t)(kClockHalfUs * (F_CPU / 1000000U));
+  uint32_t start = (uint32_t)esp_cpu_get_ccount();
+  while ((uint32_t)esp_cpu_get_ccount() - start < cycles) {
+  }
+}
 
 static uint8_t read_bit(int pin);
 
