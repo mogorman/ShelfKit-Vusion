@@ -269,7 +269,7 @@ static void cmd_run(void) {
       if (n < sizeof line - 1) line[n++] = c;
     }
   }
-  delay(200);                       // app boots and re-inits its UART @115200
+  delay(20);                        // the app boots within ~10 ms of R
   Serial1.end();
   // Forward the app's own boot output at its 115200: the banner (with the fw
   // version) and then "radio ok, ... listening" or "radio init failed, err=N".

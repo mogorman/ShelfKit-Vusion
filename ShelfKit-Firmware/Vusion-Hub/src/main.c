@@ -545,22 +545,27 @@ void main(void)
      * batch=1: accepts a B line with several DATA frames (fast image pushes) */
     log_banner();
 
+    log_puts("radio init\r\n");
     r = sl_init(SHELF_NODE_ID, SHELF_NET_ID, on_rx, on_done);
     /* The radio bring-up runs the wake-up timer through standby, and the UART's
      * baud timer can come back wrong; re-apply it before logging or taking host
      * commands, exactly as the tag does after every Sleep wake. */
     shelfhw_log_restart();
     if (r != AXRADIO_ERR_NOERROR) {
+        /* No fatal blink loop: a hub without a radio cannot serve tags, but a
+         * dead radio must still answer P/V and say so - wedging or blinking
+         * forever just makes it look like a dead serial port. */
         log_puts("radio init failed, err=");
         log_dec(r);
         log_nl();
-        shelfhw_fatal(SHELFHW_LED_RED);
+        shelfhw_led_pulse(SHELFHW_LED_RED, 200);
+    } else {
+        log_puts("radio ok, pll rng=");
+        log_dec(axradio_get_pllrange());
+        log_puts(", listening");
+        log_nl();
+        shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
     }
-    log_puts("radio ok, pll rng=");
-    log_dec(axradio_get_pllrange());
-    log_puts(", listening");
-    log_nl();
-    shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
 
     host_rx_init();
     for (;;) {

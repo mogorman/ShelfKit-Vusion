@@ -977,20 +977,42 @@ __reentrantb void ax5043_off_xtal(void) __reentrant
 	axradio_trxstate = trxstate_off;
 }
 
-void axradio_wait_for_xtal(void)
+/* Bounded IRQ waits: a healthy radio answers within milliseconds. Without a
+ * bound, a board whose radio IRQ never fires hangs inside sl_init forever,
+ * with the host console dead and nothing logged. The hub enables this via
+ * -DSHELF_RADIO_IRQ_TIMEOUT (its console must survive a dead radio); the tag
+ * image has no spare bytes and its radio is the proven-working one. */
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+#define AXRADIO_IRQ_WAIT_TICKS 600   /* ~1 s at the 512-640 Hz tick base */
+static uint16_t __xdata axradio_wait_t0;  /* xdata not an overlay local: IRAM is full; the two waits never nest */
+#define AXRADIO_IRQ_WAIT_ARM()     (axradio_wait_t0 = wtimer0_curtime())
+#define AXRADIO_IRQ_WAIT_EXPIRED() ((uint16_t)(wtimer0_curtime() - axradio_wait_t0) >= AXRADIO_IRQ_WAIT_TICKS)
+#endif
+
+uint8_t axradio_wait_for_xtal(void)
 {
 	criticalsection_t crit = enter_critical();
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+	AXRADIO_IRQ_WAIT_ARM();
+#endif
 	axradio_trxstate = trxstate_wait_xtal;
 	radio_write8(AX5043_REG_IRQMASK1, (radio_read8(AX5043_REG_IRQMASK1) | 0x01)); // enable xtal ready interrupt
 	for(;;) {
 		__disable_irq();
 		if (axradio_trxstate == trxstate_xtal_ready)
 			break;
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+		if (AXRADIO_IRQ_WAIT_EXPIRED()) {
+			exit_critical(crit);     //  Restore all Interrupts
+			return AXRADIO_ERR_TIMEOUT;
+		}
+#endif
 		wtimer_idle(WTFLAG_CANSTANDBY);
 		exit_critical(crit);
 		wtimer_runcallbacks();
 	}
     exit_critical(crit);     //  Restore all Interrupts
+	return 0;
 }
 
 static void axradio_setaddrregs(void)
@@ -1699,7 +1721,14 @@ uint8_t axradio_init(void)
 	radio_write8(AX5043_REG_FSKDEV2, 0x00);
 	radio_write8(AX5043_REG_FSKDEV1, 0x00);
 	radio_write8(AX5043_REG_FSKDEV0, 0x00);
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+	if (axradio_wait_for_xtal()) {
+		radio_write8(AX5043_REG_IRQMASK1, 0x00);
+		return AXRADIO_ERR_TIMEOUT;
+	}
+#else
 	axradio_wait_for_xtal();
+#endif
 	for (i = 0; i < axradio_phy_nrchannels; ++i) {
 		uint32_t __autodata f = axradio_phy_chanfreq[i];
 		radio_write8(AX5043_REG_FREQA0, f);
@@ -1726,10 +1755,21 @@ uint8_t axradio_init(void)
 			}
 			radio_write8(AX5043_REG_PLLRANGINGA, r); // init ranging process starting from "range"
 		}
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+		axradio_wait_t0 = wtimer0_curtime();
+#endif
 		for (;;) {
 			reenter_critical();
 			if (axradio_trxstate == trxstate_pll_ranging_done)
 				break;
+#ifdef SHELF_RADIO_IRQ_TIMEOUT
+			if ((uint16_t)(wtimer0_curtime() - axradio_wait_t0) >= AXRADIO_IRQ_WAIT_TICKS) {
+				axradio_trxstate = trxstate_off;
+				radio_write8(AX5043_REG_IRQMASK1, 0x00);
+				exit_critical(crit);
+				return AXRADIO_ERR_RANGING;
+			}
+#endif
 			wtimer_idle(WTFLAG_CANSTANDBY);
 			exit_critical(crit);
 			wtimer_runcallbacks();

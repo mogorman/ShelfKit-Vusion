@@ -15,7 +15,7 @@
     "../Shared/firmware/shelfhw/inc",
     "../Shared/firmware/shelflink/inc"
   ],
-  "defines": [],
+  "defines": ["SHELF_RADIO_IRQ_TIMEOUT=1"],
   "libraries": [
     "../Shared/lib"
   ],

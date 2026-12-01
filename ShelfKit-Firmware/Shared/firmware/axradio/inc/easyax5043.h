@@ -7,11 +7,11 @@
 * $Rev: $
 * $Date: $
 ********************************************************************************************************
-* Copyright 2016 Semiconductor Components Industries LLC (d/b/a “ON Semiconductor”).
+* Copyright 2016 Semiconductor Components Industries LLC (d/b/a ï¿½ON Semiconductorï¿½).
 * All rights reserved.  This software and/or documentation is licensed by ON Semiconductor
 * under limited terms and conditions.  The terms and conditions pertaining to the software
 * and/or documentation are available at http://www.onsemi.com/site/pdf/ONSEMI_T&C.pdf
-* (“ON Semiconductor Standard Terms and Conditions of Sale, Section 8 Software”) and
+* (ï¿½ON Semiconductor Standard Terms and Conditions of Sale, Section 8 Softwareï¿½) and
 * if applicable the software license agreement.  Do not use this software and/or
 * documentation unless you have carefully read and you agree to the limited terms and
 * conditions.  By using this software and/or documentation, you agree to the limited
@@ -140,7 +140,7 @@ extern const bool AxM0_Mini_Kit;
 #define AX5043_FIFOCMD_TXPWR                0x1D
 
 
-void axradio_wait_for_xtal(void);
+uint8_t axradio_wait_for_xtal(void);
 
 __reentrantb void ax5043_receiver_on_continuous(void) __reentrant;
 __reentrantb void ax5043_receiver_on_wor(void) __reentrant;
