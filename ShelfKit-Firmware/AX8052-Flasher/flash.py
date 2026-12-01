@@ -297,7 +297,7 @@ def program(port, addr, data, steps, retries=3):
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
 
-    t = time.monotonic(); write_blocks = 0; write_max = 0.0
+    t = time.monotonic(); write_blocks = 0; write_max = 0.0; write_times = []
     off = 0
     while off < len(data):
         n = min(CHUNK, len(data) - off)
@@ -307,13 +307,14 @@ def program(port, addr, data, steps, retries=3):
             hex_bytes = "".join("%02X" % b for b in chunk)
             expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok", retries=retries, stats=stats)
             dt = time.monotonic() - tb
-            if dt > 2.0:
-                print("  slow write %04X %.2fs" % (addr + off, dt))
+            write_times.append((addr + off, dt))
             if dt > write_max:
                 write_max = dt
             write_blocks += 1
         off += n
     write_s = time.monotonic() - t
+    for a, d in sorted(write_times, key=lambda x: x[1], reverse=True)[:5]:
+        print("  slowest write %04X %.2fs" % (a, d))
 
     t = time.monotonic(); verify_blocks = 0; verify_max = 0.0
     off = 0
