@@ -22,9 +22,9 @@ static const int kPinUartTxd = 43;
 static const int kPinUartRxd = 44;
 
 // Half-period of DBG_CLK. The link is synchronous. 4 us (125 kHz) is the safe
-// default, 3 us is a middle setting, and 2 us (250 kHz) is the fastest that has
-// worked on real hardware so far (1 us timed out). AX_CLOCK_HALF_NS overrides
-// the microsecond value for sub-microsecond experiments (e.g. 1500 = 1.5 us).
+// default; the build environments go faster (1.25 us/400 kHz is the current
+// fastest that has run clean; 1 us/500 kHz timed out on the old hot path).
+// AX_CLOCK_HALF_NS overrides the microsecond value for sub-microsecond steps.
 #ifndef AX_CLOCK_HALF_US
 #define AX_CLOCK_HALF_US 4
 #endif
