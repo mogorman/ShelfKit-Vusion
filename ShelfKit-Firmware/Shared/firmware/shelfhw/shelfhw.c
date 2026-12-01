@@ -478,10 +478,16 @@ void shelfhw_init(void)
     IE_5 = 0;
     OSCCALIB = 0x00;
 #else
-    /* No 32 kHz crystal: the bootloader already slaved the FRC to a dead LPXOSC,
-     * so re-apply the factory FRC trim and leave it free-running on its own
-     * reference. That is within a few percent of 20 MHz, which 115200 tolerates. */
+    /* No 32 kHz crystal: run the FRC free on its own factory trim. The
+     * bootloader's run_application() hands over with FRCOSCCONFIG slaved to the
+     * LPOSC reference (0x01) and OSCFORCERUN cleared. Left alone, the FRC's
+     * frequency loop chases that wrong reference: it drifts a few ms into a
+     * 115200 burst, garbles the log, and then its baud timer stalls so
+     * log_putc() waits on U0TXEMPTY forever - the hub-only wedge (the tag
+     * re-references to its 32 kHz crystal above is unaffected). CLKSRC_FRCOSC
+     * (0) selects no reference, which is the reset-default operating mode. */
     flash_apply_calibration();
+    FRCOSCCONFIG = CLKSRC_FRCOSC;
 #endif
 
     /* Wake-up timers as the radio engine expects them */
