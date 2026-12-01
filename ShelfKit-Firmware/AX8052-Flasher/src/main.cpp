@@ -348,14 +348,16 @@ static void cmd_diag(void) {
   // Switch to the app's 115200 at once, so its boot banner and "radio ok" (or
   // "radio init failed") are captured instead of lost during the baud change.
   Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
-  Serial.println("diag: [C] app @115200 (5s):");
-  dump_stream(5000, "C");
-  Serial1.write('V');
+  Serial.println("diag: [C] app @115200 raw (4s):");
+  hex_reply(4000, "C");
+  Serial1.write("V\n");               // the hub only acts on a whole line
   Serial1.flush();
-  dump_stream(1500, "DV");
-  Serial1.write('P');
+  Serial.println("diag: [D] after V newline (2s):");
+  dump_stream(2000, "D");
+  Serial1.write("P\n");
   Serial1.flush();
-  dump_stream(1500, "EP");
+  Serial.println("diag: [E] after P newline (2s):");
+  dump_stream(2000, "E");
   Serial1.end();
   pinMode(kPinBoot, INPUT_PULLUP);
   pinMode(kPinResetN, INPUT_PULLUP);
