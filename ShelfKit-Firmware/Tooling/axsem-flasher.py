@@ -11,7 +11,7 @@ class AxsemFlasher:
     def __init__(self, port, baudrate=38400, timeout=1,
                  open_loop=False, erase_wait=3.0, boot_low=True, line_delay=0.02,
                  timing=False, dtr_off=False, settle=0.1, no_boot=False,
-                 esp32_relay=False):
+                 esp32_relay=False, app_relay=False):
         self.port = port
         self.baudrate = baudrate
         self.timeout = timeout
@@ -44,6 +44,10 @@ class AxsemFlasher:
         # 38400; then flash through that relay. The ESP32 does the pin dance, so
         # this also skips the host DTR/RTS dance (like --no-boot).
         self.esp32_relay = esp32_relay
+        # app_relay: after a flash through the ESP32, leave it relaying the app
+        # just started instead of stuck in the 38400 bootloader relay. The app
+        # runs at 115200; 'relay' re-begins the relay at that rate (no reset).
+        self.app_relay = app_relay
         self.t0 = None
 
     def _stamp(self, label):
@@ -241,6 +245,49 @@ class AxsemFlasher:
         print("Running application...")
         self.serial.write(b"R")
         return True
+
+    def enter_app_relay(self):
+        """Leave the ESP32 relaying the just-started app at 115200.
+
+        --esp32 leaves the ESP32 inside cmd_uart, a transparent 38400 relay
+        that no longer reads console commands, so it cannot be switched from
+        there. Reopening the port resets the ESP32 back to its console; 'relay'
+        then re-begins the UART at the application's 115200 without resetting
+        the chip. The host baud is irrelevant over USB-CDC, so the existing
+        38400 open still reaches the console.
+        """
+        print("esp32: switching to the 115200 app relay ...")
+        self.close()
+        time.sleep(0.2)
+        if not self.open():
+            return False
+        time.sleep(0.5)  # let the reset ESP32 bring its console up
+        got_relay = False
+        deadline = time.monotonic() + 6.0
+        while time.monotonic() < deadline:
+            self.serial.write(b"relay\n")
+            end = time.monotonic() + 0.7
+            while time.monotonic() < end:
+                line = self.serial.readline().decode('utf-8', errors='ignore')
+                if "bridge: transparent" in line:
+                    got_relay = True
+                    break
+            if got_relay:
+                break
+        if not got_relay:
+            print("esp32: no 'bridge: transparent' marker; reset the ESP32 and "
+                  "send 'relay' once its console is back")
+            return False
+        # Confirm the app answers and print its one-shot boot banner.
+        self.serial.write(b"V\n")
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end:
+            line = self.serial.readline().decode('utf-8', errors='ignore')
+            if "*** ShelfKit hub" in line:
+                print(f"hub: {line.strip()}")
+                break
+        print("esp32: relaying the hub app at 115200 (until the ESP32 is reset)")
+        return True
     
     def program_hex_line(self, line):
         self.serial.write((line + '\n').encode())
@@ -316,6 +363,8 @@ class AxsemFlasher:
         time.sleep(0.1)
         
         print("Application running")
+        if self.app_relay:
+            self.enter_app_relay()
         self.close()
         return True
 
@@ -365,6 +414,10 @@ def main():
                         help='-p is the ESP32-S3 flasher: send "uart" to enter the '
                              'AX8052 bootloader relay @38400, then flash through it '
                              '(the ESP32 does the pin dance)')
+    parser.add_argument('--app-relay', '--relay', action='store_true',
+                        help='with --esp32: after flashing, switch the ESP32 to the '
+                             '115200 relay for the running app (it otherwise stays in '
+                             'the 38400 bootloader relay)')
     parser.add_argument('--settle', type=float, default=0.1,
                         help='seconds to wait for a DTR/RTS change to reach the pin '
                              'before the next edge (raise if boot still misses on a slow adapter)')
@@ -450,6 +503,8 @@ def main():
     if not args.hex_file or not args.port:
         parser.print_help()
         return 1
+    if args.app_relay and not args.esp32:
+        parser.error("--app-relay needs --esp32 (it is the ESP32 console's 'relay')")
 
     flasher = AxsemFlasher(args.port, args.baudrate,
                            open_loop=args.open_loop,
@@ -459,7 +514,8 @@ def main():
                            timing=args.timing,
                            dtr_off=args.dtr_off,
                            settle=args.settle,
-                           esp32_relay=args.esp32)
+                           esp32_relay=args.esp32,
+                           app_relay=args.app_relay)
     success = flasher.flash(args.hex_file)
 
     return 0 if success else 1

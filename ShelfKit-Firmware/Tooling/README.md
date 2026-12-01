@@ -120,6 +120,21 @@ The flasher talks to the **mask-ROM** bootloader, selected by holding the BOOT p
 adapter's DTR line). That is the only thing that can write the top of the flash, so it is also how
 `bootloader-*.hex` gets installed in the first place.
 
+### Through the ESP32 flasher
+
+When `-p` is the ESP32-S3 flasher's USB console, `--esp32` sends `uart` to enter the AX8052
+bootloader relay at 38400 and flashes through it. That relay is transparent and cannot be
+commanded out, so the ESP32 is left relaying at 38400 while the app runs at 115200. Add
+`--app-relay` (alias `--relay`) to reset the ESP32 back to its console afterwards and leave it
+relaying the running app at 115200:
+
+```
+python ShelfKit-Firmware/Tooling/axsem-flasher.py Release/vusion-hub-code-latest.hex \
+    -p /dev/ttyACM3 --esp32 --app-relay
+```
+
+Then start the server with `--bridge` (see the server README).
+
 ## Requirements
 
 ```
