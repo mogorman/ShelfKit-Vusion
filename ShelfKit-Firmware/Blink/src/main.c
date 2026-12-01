@@ -94,6 +94,18 @@ void main(void)
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
+
+    /* Park the on-die AX5043 off the shared SPI bus. The panel, flash, NFC and
+     * radio share one SPI master; shelfhw_init() drives the radio's chip select
+     * (PR0) high and makes it an output, but Blink has no shelfhw_init, so
+     * without this the radio select floats and the AX5043 answers on the shared
+     * MISO, corrupting every panel command (the panel then never pulls BUSY). */
+    DPS = 0;
+    GPIOENABLE = 1;
+    PORTR = 0x0B;                /* radio CS / selects idle high */
+    DIRR = 0x15;
+    PALTRADIO = 0x00;            /* pass-through, as axradio_setup_pincfg1() */
+
     DIRB |= 0x80;                /* blue LED output */
     led(0);
 
