@@ -295,6 +295,12 @@ def read_memory(port, addr, length, out_path):
 def program(port, addr, data, steps, retries=3):
     stats = {"retries": 0}
 
+    # Erase first: the bulk erase clears the flash AND the unlock key, so the
+    # unlock below must follow it (the port is not unlocked after an erase).
+    t = time.monotonic()
+    expect_retry(port, "erase", 90, "erase done", retries=retries, stats=stats)
+    erase_s = time.monotonic() - t
+
     t = time.monotonic()
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
@@ -351,9 +357,9 @@ def program(port, addr, data, steps, retries=3):
     verify_s = time.monotonic() - t
 
     print("image matches")
-    print("flash timing: unlock %.2fs | program %.2fs (%d blocks, slowest %.2fs) | "
+    print("flash timing: erase %.2fs | unlock %.2fs | program %.2fs (%d blocks, slowest %.2fs) | "
           "verify %.2fs (%d blocks, slowest %.2fs) | retries %d"
-          % (unlock_s, write_s, write_blocks, write_max, verify_s, verify_blocks, verify_max, stats["retries"]))
+          % (erase_s, unlock_s, write_s, write_blocks, write_max, verify_s, verify_blocks, verify_max, stats["retries"]))
     if steps:
         expect(port, "steps %X" % steps, 40, "pc ", steps + 1)
 
