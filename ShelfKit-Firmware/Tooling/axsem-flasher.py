@@ -10,7 +10,8 @@ from tqdm import tqdm
 class AxsemFlasher:
     def __init__(self, port, baudrate=38400, timeout=1,
                  open_loop=False, erase_wait=3.0, boot_low=True, line_delay=0.01,
-                 timing=False, dtr_off=False, settle=0.1, no_boot=False):
+                 timing=False, dtr_off=False, settle=0.1, no_boot=False,
+                 esp32_relay=False):
         self.port = port
         self.baudrate = baudrate
         self.timeout = timeout
@@ -38,6 +39,11 @@ class AxsemFlasher:
         # bridge that did the pin dance), so never touch DTR/RTS -- doing so can
         # reset the bridge. Just read the banner and send K / hex / R.
         self.no_boot = no_boot
+        # esp32_relay: the port is the ESP32-S3 flasher's USB console. Send 'uart'
+        # to make the ESP32 enter the AX8052 bootloader and relay to its UART0 at
+        # 38400; then flash through that relay. The ESP32 does the pin dance, so
+        # this also skips the host DTR/RTS dance (like --no-boot).
+        self.esp32_relay = esp32_relay
         self.t0 = None
 
     def _stamp(self, label):
@@ -73,6 +79,17 @@ class AxsemFlasher:
         self.serial.rts = state
     
     def enter_boot_mode(self):
+        if self.esp32_relay:
+            # Ask the ESP32 to enter the AX8052 bootloader and relay to its UART0
+            # at 38400. It re-runs the boot dance (harmless if already booted),
+            # then the port becomes a transparent 38400 relay. Drain the ESP32's
+            # own prints and the bootloader's first banner before we send '?'.
+            print("esp32: sending 'uart' to enter the AX8052 UART0 relay @38400 ...")
+            self.serial.write(b"uart\n")
+            time.sleep(1.0)
+            self.serial.reset_input_buffer()
+            self.t0 = time.monotonic()
+            return
         if self.no_boot:
             print("no-boot: chip assumed already in the bootloader, not touching DTR/RTS")
             self.t0 = time.monotonic()
@@ -296,6 +313,10 @@ def main():
     parser.add_argument('--no-boot', action='store_true',
                         help='chip is already in the bootloader (e.g. behind the ESP32 '
                              'uart bridge); skip the DTR/RTS pin dance entirely')
+    parser.add_argument('--esp32', action='store_true',
+                        help='-p is the ESP32-S3 flasher: send "uart" to enter the '
+                             'AX8052 bootloader relay @38400, then flash through it '
+                             '(the ESP32 does the pin dance)')
     parser.add_argument('--settle', type=float, default=0.1,
                         help='seconds to wait for a DTR/RTS change to reach the pin '
                              'before the next edge (raise if boot still misses on a slow adapter)')
@@ -389,7 +410,8 @@ def main():
                            line_delay=args.line_delay,
                            timing=args.timing,
                            dtr_off=args.dtr_off,
-                           settle=args.settle)
+                           settle=args.settle,
+                           esp32_relay=args.esp32)
     success = flasher.flash(args.hex_file)
 
     return 0 if success else 1
