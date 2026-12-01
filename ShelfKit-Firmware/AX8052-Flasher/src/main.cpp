@@ -852,7 +852,7 @@ void setup(void) {
 }
 
 void loop(void) {
-  static char buf[288];
+  static char buf[512];
   static int n = 0;
   static int overflow = 0;
   while (Serial.available()) {
