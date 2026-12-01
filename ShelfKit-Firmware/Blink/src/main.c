@@ -109,15 +109,17 @@ void main(void)
     DIRB |= 0x01;                /* white LED output */
     led(0);
 
-    /* Bring the panel up once and keep it powered. */
-    pwr_init();
-    pwr_on();
-    wait_ms(100);
-    spi_init();
-    epd_open();
-
     for (;;) {
+        /* Hub per-image sequence (img_rx.c): power-cycle the rail to reset the
+         * panel (PB5/RST untouched), init, fill + refresh, sleep, rail off. */
+        pwr_init();
+        pwr_on();
+        wait_ms(100);
+        spi_init();
+        epd_open();
         st = epd_clear(TEST_BW, TEST_RED);    /* planes + 0x12 refresh */
+        epd_sleep();
+        pwr_off();
         blink(st);                            /* 1 NONE, 2 DONE, 3 TIMEOUT */
         wait_ms(3000);
     }

@@ -85,21 +85,15 @@ static uint8_t epd_cmd_wait(uint8_t cmd, uint16_t start_ms, uint16_t done_ms)
 
 void epd_open(void)
 {
-    /* Control pins: DC out, RST out, BUSY in. CS (PA1) is set up by
-     * spi_init(). NOTE: RST shares PB5 with the UART RX function - the
-     * UART must not be enabled while the panel is being driven (the boot
-     * demo in main.c therefore does not init UART0). */
+    /* Control pins: DC out, BUSY in. CS (PA1) is set up by spi_init().
+     * This is the HUB variant: PB5 is the panel RST *and* the host UART RX, so
+     * it is left untouched and the panel is reset by power-cycling its rail
+     * before epd_open() (see main.c). Do NOT pulse the RST here - the tag does,
+     * the hub must not. */
     DIRA |= 0x01;                       /* DC on PA0, output */
-    DIRB |= 0x20;                       /* RST on PB5, output */
     DIRB &= (uint8_t)~0x04;             /* BUSY on PB2, input */
     EPD_DC = 1;
-    EPD_RST = 1;
-
-    /* Hardware reset: 100 ms low, then 100 ms settle */
-    EPD_RST = 0;
-    epd_delay_ms(100);
-    EPD_RST = 1;
-    epd_delay_ms(100);
+    epd_delay_ms(100);                  /* settle after the rail power-up */
 
     /* Booster soft start */
     epd_cmd(0x06);
