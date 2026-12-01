@@ -33,7 +33,10 @@ HEX_KEY = re.compile(r"^[0-9A-Fa-f]{16}$")
 HEX_BYTES = re.compile(r"^[0-9A-Fa-f]*$")
 CHUNK = 96
 VERIFY_CHUNK = 512
-XFER_CHUNK = 240
+# ESP32 USB-CDC RX buffer is ~256 bytes; a line longer than that bursts faster
+# than loop() drains it and drops bytes (mangled hex -> 'xfer range'). 96 ->
+# ~199-char lines, the same proven-safe length as the old write chunk.
+XFER_CHUNK = 96
 CALIB = 0xFC00
 SCAN_LINES = 29
 
