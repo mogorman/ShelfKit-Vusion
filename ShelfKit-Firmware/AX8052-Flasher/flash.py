@@ -33,6 +33,7 @@ HEX_KEY = re.compile(r"^[0-9A-Fa-f]{16}$")
 HEX_BYTES = re.compile(r"^[0-9A-Fa-f]*$")
 CHUNK = 96
 VERIFY_CHUNK = 512
+XFER_CHUNK = 240
 CALIB = 0xFC00
 SCAN_LINES = 29
 
@@ -305,28 +306,28 @@ def program(port, addr, data, steps, retries=3):
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
 
-    t = time.monotonic(); write_blocks = 0; write_max = 0.0; write_times = []
+    t = time.monotonic(); xfer_blocks = 0
     off = 0
     while off < len(data):
-        n = min(CHUNK, len(data) - off)
+        n = min(XFER_CHUNK, len(data) - off)
         chunk = data[off:off + n]
-        if any(b != 0xFF for b in chunk):  # an erased region is already FF; skip the pad
-            tb = time.monotonic()
-            hex_bytes = "".join("%02X" % b for b in chunk)
-            expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok",
-                         retries=retries, stats=stats, quiet=True)
-            dt = time.monotonic() - tb
-            write_times.append((addr + off, dt))
-            if dt > write_max:
-                write_max = dt
-            write_blocks += 1
-            print(".", end="", flush=True)
+        hex_bytes = "".join("%02X" % b for b in chunk)
+        # Staging is a plain memcpy on the ESP32 (no debug), so it is fast and
+        # safe to send back-to-back. The base address is applied at commit.
+        expect_retry(port, "xfer %X %s" % (off, hex_bytes), 10, "xfer ok",
+                     retries=retries, stats=stats, quiet=True)
+        xfer_blocks += 1
+        print(".", end="", flush=True)
         off += n
     sys.stdout.write("\n")
     sys.stdout.flush()
+    stage_s = time.monotonic() - t
+    # One connect session writes the whole staged image; the chip never leaves
+    # the halted debug bus between blocks, so there is no per-block re-sync.
+    t = time.monotonic()
+    expect_retry(port, "commit %04X" % addr, 120, "write ok", retries=retries, stats=stats)
     write_s = time.monotonic() - t
-    for a, d in sorted(write_times, key=lambda x: x[1], reverse=True)[:5]:
-        print("  slowest write %04X %.2fs" % (a, d))
+    print("  staged %d xfer in %.2fs, commit %.2fs" % (xfer_blocks, stage_s, write_s))
 
     t = time.monotonic(); verify_blocks = 0; verify_max = 0.0
     off = 0
@@ -357,9 +358,9 @@ def program(port, addr, data, steps, retries=3):
     verify_s = time.monotonic() - t
 
     print("image matches")
-    print("flash timing: erase %.2fs | unlock %.2fs | program %.2fs (%d blocks, slowest %.2fs) | "
+    print("flash timing: erase %.2fs | unlock %.2fs | stage %.2fs | program %.2fs | "
           "verify %.2fs (%d blocks, slowest %.2fs) | retries %d"
-          % (erase_s, unlock_s, write_s, write_blocks, write_max, verify_s, verify_blocks, verify_max, stats["retries"]))
+          % (erase_s, unlock_s, stage_s, write_s, verify_s, verify_blocks, verify_max, stats["retries"]))
     if steps:
         expect(port, "steps %X" % steps, 40, "pc ", steps + 1)
 

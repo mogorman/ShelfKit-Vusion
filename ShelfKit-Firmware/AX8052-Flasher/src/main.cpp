@@ -8,6 +8,13 @@
 
 static uint8_t g_key[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
+// Staging buffer for bulk flash. Python fills it with short 'xfer' lines (no
+// debug interaction), then 'commit' writes it all in ONE connect session so the
+// chip is never left halted on the debug bus between blocks. 0xFC00 covers the
+// whole flashable code space below the calibration page.
+static uint8_t g_image[kCalibStart];
+static uint32_t g_image_len = 0;
+
 static int parse_u32(const char* s, uint32_t* out) {
   char* end = 0;
   unsigned long v;
@@ -26,6 +33,8 @@ static void print_help(void) {
   Serial.println("unlock             one key, reports status bit 0x20");
   Serial.println("read <addr> <len>  read code, 128 bytes per chunk");
   Serial.println("write <addr> <hex> program words, even address, max 128 bytes, below FC00");
+  Serial.println("xfer <off> <hex>   stage image bytes into the bulk buffer (no flash)");
+  Serial.println("commit <addr>      write the staged image in one session, below FC00");
   Serial.println("erase              opcode 0x54 once, then poll for 0x01");
   Serial.println("pc                 read the program counter");
   Serial.println("reset              CPU reset, stays halted");
@@ -584,6 +593,35 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
   ax_leave_debug();
 }
 
+// Stage image bytes into g_image. No debug interaction -- the chip is untouched
+// here, so these lines are fast and safe to send back-to-back. off is relative
+// to the start of the image (the base address is supplied to commit).
+static void cmd_xfer(uint32_t off, const char* hex) {
+  int n = 0;
+  if (off >= kCalibStart ||
+      !parse_hex_bytes(hex, g_image + off, (int)(kCalibStart - off), &n)) {
+    Serial.println("xfer range");
+    return;
+  }
+  if (off + n > g_image_len) g_image_len = off + n;
+  Serial.printf("xfer ok %X %u\n", (unsigned)off, (unsigned)n);
+}
+
+// Write the staged image at addr in one connect session. Reuses cmd_write, which
+// connects once and writes every chunk in that session (FF words emit nothing).
+static void cmd_commit(uint16_t addr) {
+  if (g_image_len == 0) {
+    Serial.println("nothing staged, xfer first");
+    return;
+  }
+  if ((addr & 1u) || (uint32_t)addr + g_image_len > kCalibStart) {
+    Serial.println("commit needs an even address below FC00");
+    return;
+  }
+  cmd_write(addr, g_image, g_image_len);
+  g_image_len = 0;
+}
+
 static int run_acked(const std::vector<Op>& ops) {
   RunOps ran = ax_run(ops);
   if (!ran.ok || !take_ack(ran.replies.empty() ? 0 : &ran.replies[0], (int)ran.replies.size())) {
@@ -789,6 +827,22 @@ static void handle_line(char* line) {
     cmd_write((uint16_t)a, data, (uint32_t)n);
     return;
   }
+  if (strcmp(cmd, "xfer") == 0) {
+    if (arg1 == 0 || arg2 == 0 || !parse_u32(arg1, &a)) {
+      Serial.println("xfer <off> <hexbytes>");
+      return;
+    }
+    cmd_xfer(a, arg2);
+    return;
+  }
+  if (strcmp(cmd, "commit") == 0) {
+    if (arg1 == 0 || !parse_u32(arg1, &a) || a > 0xFFFF) {
+      Serial.println("commit <addr>");
+      return;
+    }
+    cmd_commit((uint16_t)a);
+    return;
+  }
   if (strcmp(cmd, "trace") == 0) {
     cmd_trace();
     return;
@@ -872,7 +926,7 @@ void setup(void) {
   Serial.begin(115200);
   ax_pins_begin();
   delay(200);
-  Serial.println("AX8052 Flasher build 20261201-slowsub");
+  Serial.println("AX8052 Flasher build 20261201-bulk");
   print_help();
   print_pins();
 }
