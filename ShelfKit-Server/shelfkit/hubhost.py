@@ -142,8 +142,11 @@ def image_messages(bw, red, chunk=CHUNK, compress=True):
     yield bytes([OP_END])
 
 
-# Serial chunks for the hub's own panel are not limited by the radio frame.
-SER_CHUNK = 128
+# Serial chunks for the hub's own panel are not limited by the radio frame, but
+# the hub's polled UART RX drops bytes from a long burst: a full 128-byte chunk
+# (a ~267-character line) loses its trailing newline and the message never
+# completes, while 32 (a ~75-character line) goes through cleanly every time.
+SER_CHUNK = 32
 SHOW_BEGIN_TIMEOUT_S = 15.0     # panel rail cycle + init
 SHOW_END_TIMEOUT_S = 120.0      # the refresh blocks the hub (~15 s, up to a minute cold)
 

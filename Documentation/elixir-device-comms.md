@@ -266,8 +266,10 @@ IMG_ZEND             [12] plane, len16
 
 ### 3.2 Image (hub's own panel, `D` lines)
 
-Same opcodes, same order, but chunks up to **128 bytes** and **never
-compressed** (`hubhost.py:244-247`: `SER_CHUNK=128, compress=False`).
+Same opcodes, same order, but **never compressed**. The hub accepts chunks up to
+**128 bytes**, but its polled UART RX drops the trailing bytes of a long burst (a
+full 128-byte chunk is a ~267-character line and loses its newline), so the server
+sends **32-byte** chunks (`hubhost.py`: `SER_CHUNK=32, compress=False`).
 
 ### 3.3 Firmware (OTA)
 
