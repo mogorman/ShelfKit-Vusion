@@ -148,13 +148,18 @@ def transact(port, cmd, seconds, done):
         if chunk:
             got += chunk.decode("ascii", "replace")
             if failure_line(got) or done(got):
-                # Trailing bytes after the needle (up to 8 dump lines on a
-                # read-back) arrive within ~15 ms; the next read_some() picks up
-                # any straggler. 0.2 s here cost ~100 s per full flash.
-                time.sleep(0.03)
-                extra = port.read_some()
-                if extra:
-                    got += extra.decode("ascii", "replace")
+                # The needle can land mid-stream (a read-back's first line, with
+                # 7 more lines still coming), so a single read drops stragglers.
+                # Drain until the port is quiet: the remaining bytes arrive over
+                # ~10 ms, so this costs little and never truncates a block.
+                drain_deadline = time.monotonic() + 1.0
+                while time.monotonic() < drain_deadline:
+                    time.sleep(0.02)
+                    d = port.read_some()
+                    if d:
+                        got += d.decode("ascii", "replace")
+                    else:
+                        break
                 sys.stdout.write(got)
                 if got and not got.endswith("\n"):
                     sys.stdout.write("\n")
