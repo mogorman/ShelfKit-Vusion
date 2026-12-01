@@ -307,6 +307,8 @@ def program(port, addr, data, steps, retries=3):
             hex_bytes = "".join("%02X" % b for b in chunk)
             expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok", retries=retries, stats=stats)
             dt = time.monotonic() - tb
+            if dt > 2.0:
+                print("  slow write %04X %.2fs" % (addr + off, dt))
             if dt > write_max:
                 write_max = dt
             write_blocks += 1

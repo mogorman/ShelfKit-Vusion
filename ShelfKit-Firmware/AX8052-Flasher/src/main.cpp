@@ -544,6 +544,9 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
         Serial.printf("write fail at %04X after %d tries\n", (unsigned)(addr + off), attempt);
         break;
       }
+      // A retry means the bit-bang append or its readback failed; log the exact
+      // address and which half (h) so a slow/stuck block can be pinned down.
+      Serial.printf("wr retry %04X a%d\n", (unsigned)(addr + off), attempt);
       if (!resync_link("write")) {
         Serial.printf("write fail at %04X: re-sync lost\n", (unsigned)(addr + off));
         break;
