@@ -25,6 +25,7 @@
 #include <libmf.h>
 #include <libmftypes.h>
 #include <libmfflash.h>
+#include <libmfwtimer.h>
 #include "epd.h"
 #include "spi.h"
 #include "pwr.h"
@@ -74,6 +75,7 @@ void main(void)
     FRCOSCREF = 19531;
     FRCOSCKFILT = 2800;
     LPXOSCGM = 0x90;
+    PCON = (uint8_t)((PCON & 0x0C) | 0x0C);
     OSCFORCERUN |= 0x08;             /* force the 32 kHz LPX crystal */
     turn_off_xosc();                 /* bootloader leaves XOSC on PA0/PA1 = panel D/C, CS */
     FRCOSCCONFIG = (6 << 3) | CLKSRC_LPXOSC;
@@ -89,6 +91,13 @@ void main(void)
     } while (--i);
     IE_5 = 0;
     OSCCALIB = 0x00;
+
+    /* Wake-up timers as the tag's shelfhw_init sets them. */
+    LPOSCCONFIG = 0x09;
+    wtimer0_setclksrc(CLKSRC_LPXOSC, 7);
+    wtimer1_setclksrc(CLKSRC_FRCOSC, 7);
+    wtimer_init();
+    IE = 0x40;
 
     /* Park the on-die AX5043 off the shared SPI bus (see shelfhw_init). */
     DPS = 0;
