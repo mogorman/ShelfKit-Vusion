@@ -513,34 +513,35 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
     int ok = 0;
     while (attempt < kMaxChunkRetries && !ok) {
       attempt++;
-      std::vector<Op> ops;
-      RunOps ran;
-      const char* err = 0;
-      if (!append_code_bytes(&ops, (uint16_t)(addr + off), data + off, n)) {
-        Serial.println("write range");
-        ax_leave_debug();
-        return;
+      ok = 1;
+      // Split each 128-byte chunk into two sub-writes so every wire line stays
+      // short (~139 hex chars). A 267-char one-shot line overflowed the command
+      // buffer ("line too long") and dropped the whole write; two short lines
+      // leave a large margin against a desynced/stray-byte line.
+      for (uint32_t h = 0; h < n && ok;) {
+        uint32_t hn = n - h;
+        if (hn > (kTransferChunk / 2)) hn = kTransferChunk / 2;
+        std::vector<Op> ops;
+        RunOps ran;
+        const char* err = 0;
+        if (!append_code_bytes(&ops, (uint16_t)(addr + off + h), data + off + h, hn)) {
+          Serial.println("write range");
+          ax_leave_debug();
+          return;
+        }
+        if (!ops.empty()) {
+          ran = ax_run(ops);
+          if (!(ran.ok && take_code_bytes(ran.replies.empty() ? 0 : &ran.replies[0],
+                                           (int)ran.replies.size(), data + off + h, hn, &err))) {
+            ok = 0;
+            break;
+          }
+        }
+        h += hn;
       }
-      if (ops.empty()) {
-        ok = 1;
-        break;
-      }
-      ran = ax_run(ops);
-      // Diagnostic: which sub-step is failing (run = the write command,
-      // readback = the read-verify of the just-written chunk). Distinguish a
-      // marginal flash-settle from a flaky append before "fixing" the timing.
-      Serial.printf("  w %04X a%d run=%d err=%s\n", (unsigned)(addr + off), attempt,
-                    ran.ok ? 1 : 0, ran.error ? ran.error : "-");
-      if (ran.ok && take_code_bytes(ran.replies.empty() ? 0 : &ran.replies[0],
-                                     (int)ran.replies.size(), data + off, n, &err)) {
-        ok = 1;
-        break;
-      }
+      if (ok) break;
       if (attempt >= kMaxChunkRetries) {
-        size_t r;
         Serial.printf("write fail at %04X after %d tries\n", (unsigned)(addr + off), attempt);
-        for (r = 0; r < ran.replies.size() && r < 16; r++) Serial.printf(" %02X", ran.replies[r]);
-        if (!ran.replies.empty()) Serial.println();
         break;
       }
       if (!resync_link("write")) {
