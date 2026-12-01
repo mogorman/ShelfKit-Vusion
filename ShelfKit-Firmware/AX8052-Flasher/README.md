@@ -282,11 +282,14 @@ One target, in `platformio.ini`: ESP32-S3-DevKitC-1, Arduino core, console at 11
 pio run -t upload --upload-port COM5
 ```
 
-`pio run` defaults to `esp32-s3-turbo` (2 µs debug half-period, 250 kHz), the
-fastest clock that has worked on real hardware. Bit-bang time scales with it, so
-a `flashtag` of the full tag image is ~66 s here, ~98 s with `-e esp32-s3-fast`
-(3 µs), and ~131 s with `-e esp32-s3` (4 µs). If a faster build shows `wr retry`,
+`pio run` defaults to `esp32-s3-turbo` (2 µs debug half-period, 250 kHz).
+Bit-bang time scales with the clock, so a `flashtag` of the full tag image takes
+on the order of a minute here; `-e esp32-s3-fast` (3 µs) and `-e esp32-s3`
+(4 µs) are proportionally slower. `-e esp32-s3-turbo2` tries a 1.5 µs half
+period (333 kHz) if the wiring tolerates it. If a faster build shows `wr retry`,
 `write fail`, or a mismatch, step back one environment. The board prints its
-clock at boot, so the console shows which build is running.
+CPU MHz and measured half-period at boot, so the console shows what is running.
+The clock is self-calibrated against `micros()` at boot, and the per-word ack /
+flash-wait sample windows are trimmed close to the reply length.
 
 Open the console afterwards with DTR and RTS off. The board prints the command list and the GPIO numbers.

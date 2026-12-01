@@ -19,7 +19,7 @@ static inline uint32_t half_cycles(void) {
   if (g_half_cycles == 0) {
     uint32_t mhz = (uint32_t)getCpuFrequencyMhz();
     if (mhz == 0) mhz = (uint32_t)(F_CPU / 1000000U);
-    g_half_cycles = (uint32_t)kClockHalfUs * mhz;
+    g_half_cycles = (uint32_t)((uint64_t)kClockHalfNs * mhz / 1000u);
   }
   return g_half_cycles;
 }
@@ -53,7 +53,8 @@ static void calibrate_half(void) {
     if (best == 0 || dt < best) best = dt;
   }
   if (best > 0) {
-    uint64_t scaled = (uint64_t)g_half_cycles * 5000u * (uint32_t)kClockHalfUs / best;
+    uint32_t target_us = (uint32_t)((uint64_t)5000u * (uint32_t)kClockHalfNs / 1000u);
+    uint64_t scaled = (uint64_t)g_half_cycles * target_us / best;
     if (scaled >= 50 && scaled < 1000000) g_half_cycles = (uint32_t)scaled;
   }
 }
@@ -212,8 +213,8 @@ void ax_report_clock(void) {
   for (int i = 0; i < 10000; i++) half_delay();
   uint32_t dt = (uint32_t)micros() - t0;
   double us = dt / 10000.0;
-  Serial.printf("clock: cpu %lu MHz, configured %d us/half, measured %.3f us/half (%lu kHz)\n",
-                (unsigned long)getCpuFrequencyMhz(), kClockHalfUs, us,
+  Serial.printf("clock: cpu %lu MHz, configured %d ns/half, measured %.3f us/half (%lu kHz)\n",
+                (unsigned long)getCpuFrequencyMhz(), kClockHalfNs, us,
                 (unsigned long)(us > 0 ? (unsigned long)(500.0 / us) : 0));
 }
 

@@ -62,6 +62,14 @@ bool rx_frames(const uint8_t* bits, int n, int expect, std::vector<uint8_t>* out
   return true;
 }
 
+// Sample-window sizes, in gap_clocks() units (8 clocks each). A reply frame is
+// 16 clocks: one ack needs ~16, two (WBTEST) ~32. Keep a small margin over
+// that instead of the old 2x. These are dead time on every programmed word, so
+// trimming them speeds the whole write; too short just desyncs and retries.
+static const unsigned kAckGap = 3;      // 24 clocks for one 16-clock reply
+static const unsigned kStatusGap = 5;   // 40 clocks for two reply frames
+static const unsigned kFlashWaitGap = 2; // 16 idle clocks after the trigger
+
 static void add_sample(std::vector<Op>* ops, unsigned gap_arg, uint8_t replies) {
   ops->push_back(Op::Sample(gap_clocks(gap_arg), replies));
 }
@@ -75,33 +83,33 @@ void append_link_setup(std::vector<Op>* ops) {
 
 void append_status(std::vector<Op>* ops) {
   ops->push_back(Op::Tx(0x35));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 void append_unlock(std::vector<Op>* ops, const uint8_t key[8]) {
   int i;
   ops->push_back(Op::Tx(0x3A));
   for (i = 0; i < 8; i++) ops->push_back(Op::Tx(key[i]));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 void append_halt(std::vector<Op>* ops) {
   ops->push_back(Op::Tx(0x56));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 void append_simple(std::vector<Op>* ops, uint8_t opcode) {
   if (ops == 0) return;
   ops->push_back(Op::Tx(opcode));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 void append_read_pc(std::vector<Op>* ops) {
   if (ops == 0) return;
   ops->push_back(Op::Tx(0x5D));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
   ops->push_back(Op::Tx(0x5C));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 int take_ack(const uint8_t* replies, int n) {
@@ -117,10 +125,10 @@ int take_pc(const uint8_t* replies, int n, uint16_t* pc) {
 void append_write_pc(std::vector<Op>* ops, uint16_t addr) {
   ops->push_back(Op::Tx(0x5E));
   ops->push_back(Op::Tx((uint8_t)(addr & 0xFF)));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
   ops->push_back(Op::Tx(0x5F));
   ops->push_back(Op::Tx((uint8_t)(addr >> 8)));
-  add_sample(ops, 4, 1);
+  add_sample(ops, kAckGap, 1);
 }
 
 bool writes_wbtest(const uint8_t* insn, int len) {
@@ -138,8 +146,8 @@ void append_exec(std::vector<Op>* ops, const uint8_t* insn, int len) {
   if (insn == 0 || len < 1 || len > 3) return;
   ops->push_back(Op::Tx((uint8_t)(0x60 + (len - 1))));
   for (i = 0; i < len; i++) ops->push_back(Op::Tx(insn[i]));
-  if (writes_wbtest(insn, len)) add_sample(ops, 6, 2);
-  else add_sample(ops, 4, 1);
+  if (writes_wbtest(insn, len)) add_sample(ops, kStatusGap, 2);
+  else add_sample(ops, kAckGap, 1);
 }
 
 void append_code_config(std::vector<Op>* ops) {
@@ -155,13 +163,12 @@ void append_code_byte(std::vector<Op>* ops, uint16_t addr) {
   append_exec(ops, mov_wb, 2);
 }
 
-// A code word is five MOV instructions, a gap of argument 0x04, then
+// A code word is five MOV instructions, a gap (kFlashWaitGap), then
 // MOV WBTEST,SFR 0x91. A word of 0xFFFF emits nothing. Success is the
 // WBTEST byte with bit 1 set and bit 0 clear. The five MOV acks and the
 // final ack must be 0x01. Bulk erase is not part of this sequence.
-// The datasheet's flash write time is 10 CPU cycles; 0x04 is 32 debug clocks
-// (256 us at 125 kHz), still thousands of times the actual write.
-static const unsigned kFlashWaitGap = 0x04;
+// The datasheet's flash write time is 10 CPU cycles; kFlashWaitGap (16 debug
+// clocks) is still far longer than that.
 
 // Two writes to NVKEY, then NVSTATUS bit 1 must be set.
 static void append_flash_unlock(std::vector<Op>* ops) {
