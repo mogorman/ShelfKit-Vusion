@@ -1,18 +1,16 @@
 /**
  * @file main.c
- * @brief Panel bring-up: blink the white LED, blank the e-paper every ~3 s.
+ * @brief Panel bring-up: clear the e-paper, then blink the result on the white LED.
  *
  * The white LED is PB0 - NOT one of the debug/UART pins (blue=PB7 and green=PB6
- * are the debug CLK/DATA) - so it shows the app is running even while the ESP32
- * debug rig is attached. Every ~3 s the panel is cleared (both planes white +
- * 0x12 refresh) with the tag's proven power-on/init/refresh/sleep sequence from
- * img_rx.c + epd.c.
+ * are the debug CLK/DATA) - so it is a reliable readout even while the ESP32
+ * debug rig is attached. Each loop clears the panel (both planes white + 0x12
+ * refresh) with the tag's proven power-on/init/refresh/sleep sequence from
+ * img_rx.c + epd.c, then blinks the refresh result: 1 = BUSY never moved (panel
+ * did not react), 2 = refreshed, 3 = BUSY stuck active until the ceiling.
  *
  * No radio and no UART here: PB5 is both the panel RST and the host UART RX on
  * this board, so the UART must stay off for the reset to reach the panel.
- *
- * Note the clear itself takes several seconds (the panel refresh), so the real
- * interval between clears is the ~3 s blink gap plus one refresh.
  */
 #include <ax8052f143.h>
 #include <libmftypes.h>
@@ -36,22 +34,28 @@ static void led(int on)
         PORTB &= (uint8_t)~0x01;
 }
 
-/* One blank update, exactly as the tag does it in img_rx.c + epd.c. */
-static void clear_panel(void)
+/* One blank update, exactly as the tag does it in img_rx.c + epd.c. Returns the
+ * refresh result: 0 = NONE (BUSY never left idle), 1 = DONE, 2 = TIMEOUT (BUSY
+ * stayed active until the ceiling). */
+static uint8_t clear_panel(void)
 {
+    uint8_t st;
+
     pwr_init();                      /* PA5 output, driven off */
     pwr_on();                        /* rail on (low) */
     wait_ms(100);                    /* let the rail ramp before the reset */
     spi_init();
     epd_open();                      /* RST pulse + IL0373 init + power on */
-    (void)epd_clear(0xFF, 0xFF);     /* both planes white + 0x12 refresh */
+    st = epd_clear(0xFF, 0xFF);      /* both planes white + 0x12 refresh */
     epd_sleep();                     /* power off + deep sleep */
     pwr_off();                       /* rail off */
+    return st;
 }
 
 void main(void)
 {
-    uint8_t i;
+    uint8_t st;
+    uint8_t k;
 
     flash_apply_calibration();   /* FRC to its factory ~20 MHz trim */
     CLKCON = 0x00;               /* CPU on FRC, no prescaler */
@@ -71,14 +75,17 @@ void main(void)
     led(0);
 
     for (;;) {
-        /* ~3 s of white-LED blinking so the app is visibly alive ... */
-        for (i = 0; i < 6; i++) {
+        st = clear_panel();
+        /* Report the refresh result on the white LED: (st+1) blinks.
+         *   1 blink  = EPD_BUSY_NONE    - panel never reacted
+         *   2 blinks = EPD_BUSY_DONE    - the refresh really ran
+         *   3 blinks = EPD_BUSY_TIMEOUT - BUSY stayed active until the ceiling */
+        for (k = 0; k <= st; k++) {
             led(1);
-            wait_ms(250);
+            wait_ms(200);
             led(0);
-            wait_ms(250);
+            wait_ms(400);
         }
-        /* ... then blank the panel. */
-        clear_panel();
+        wait_ms(1500);
     }
 }
