@@ -296,7 +296,7 @@ def read_memory(port, addr, length, out_path):
     return data
 
 
-def program(port, addr, data, steps, retries=3):
+def program(port, addr, data, steps, retries=3, per_block=False):
     stats = {"retries": 0}
 
     # Erase first: the bulk erase clears the flash AND the unlock key, so the
@@ -309,28 +309,54 @@ def program(port, addr, data, steps, retries=3):
     expect_retry(port, "unlock", 20, "unlocked 1", retries=retries, stats=stats)
     unlock_s = time.monotonic() - t
 
-    t = time.monotonic(); xfer_blocks = 0
-    off = 0
-    while off < len(data):
-        n = min(XFER_CHUNK, len(data) - off)
-        chunk = data[off:off + n]
-        hex_bytes = "".join("%02X" % b for b in chunk)
-        # Staging is a plain memcpy on the ESP32 (no debug), so it is fast and
-        # safe to send back-to-back. The base address is applied at commit.
-        expect_retry(port, "xfer %X %s" % (off, hex_bytes), 10, "xfer ok",
-                     retries=retries, stats=stats, quiet=True)
-        xfer_blocks += 1
-        print(".", end="", flush=True)
-        off += n
-    sys.stdout.write("\n")
-    sys.stdout.flush()
-    stage_s = time.monotonic() - t
-    # One connect session writes the whole staged image; the chip never leaves
-    # the halted debug bus between blocks, so there is no per-block re-sync.
     t = time.monotonic()
-    expect_retry(port, "commit %04X" % addr, 120, "write ok", retries=retries, stats=stats)
-    write_s = time.monotonic() - t
-    print("  staged %d xfer in %.2fs, commit %.2fs" % (xfer_blocks, stage_s, write_s))
+    if per_block:
+        # The old, slow way: every block is its own connect+resync (~1s/block).
+        # The link resets on each block, so accumulated bit-bang drift cannot
+        # carry across blocks. Use it to A/B the fast path or debug a flaky bus.
+        write_blocks = 0; write_max = 0.0
+        off = 0
+        while off < len(data):
+            n = min(CHUNK, len(data) - off)
+            chunk = data[off:off + n]
+            if any(b != 0xFF for b in chunk):
+                tb = time.monotonic()
+                hex_bytes = "".join("%02X" % b for b in chunk)
+                expect_retry(port, "write %04X %s" % (addr + off, hex_bytes), 40, "write ok",
+                             retries=retries, stats=stats, quiet=True)
+                dt = time.monotonic() - tb
+                if dt > write_max:
+                    write_max = dt
+                write_blocks += 1
+                print(".", end="", flush=True)
+            off += n
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        stage_s = 0.0
+        write_s = time.monotonic() - t
+        print("  per-block: %d blocks, slowest %.2fs" % (write_blocks, write_max))
+    else:
+        # Fast way: stage the whole image with short no-debug lines, then one
+        # connect session writes it all (the chip never leaves the halted debug
+        # bus between blocks, so no per-block re-sync).
+        xfer_blocks = 0
+        off = 0
+        while off < len(data):
+            n = min(XFER_CHUNK, len(data) - off)
+            chunk = data[off:off + n]
+            hex_bytes = "".join("%02X" % b for b in chunk)
+            expect_retry(port, "xfer %X %s" % (off, hex_bytes), 10, "xfer ok",
+                         retries=retries, stats=stats, quiet=True)
+            xfer_blocks += 1
+            print(".", end="", flush=True)
+            off += n
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        stage_s = time.monotonic() - t
+        t = time.monotonic()
+        expect_retry(port, "commit %04X" % addr, 120, "write ok", retries=retries, stats=stats)
+        write_s = time.monotonic() - t
+        print("  staged %d xfer in %.2fs, commit %.2fs" % (xfer_blocks, stage_s, write_s))
 
     t = time.monotonic(); verify_blocks = 0; verify_max = 0.0
     off = 0
@@ -553,7 +579,8 @@ def run_command(port, args):
         else:
             data = load_image(args.image, args.addr)
             addr = args.addr
-        program(port, addr, data, args.steps, retries=getattr(args, "retries", 3))
+        program(port, addr, data, args.steps, retries=getattr(args, "retries", 3),
+                per_block=getattr(args, "per_block", False))
     elif cmd == "flashboot":
         flashboot(port, retries=getattr(args, "retries", 3))
     elif cmd == "erase":
@@ -629,6 +656,8 @@ def build_parser():
     image.add_argument("--steps", default=0, type=int, help="after a match, step the core 1..16 times")
     image.add_argument("--retries", default=3, type=int,
                        help="re-send a timed-out or failed chunk this many times (default 3)")
+    image.add_argument("--per-block", action="store_true",
+                       help="old slow path: each block its own connect+resync (~1s/block)")
 
     fb = sub.add_parser("flashboot",
                         help="flash the bootloader built into the ESP32 (no serial data)")
