@@ -160,8 +160,10 @@ static void ax_uart_boot_dance(void) {
   delay(20);
   digitalWrite(kPinResetN, 1);  // release -> chip samples BOOT=low -> bootloader
   delay(20);
-  digitalWrite(kPinBoot, 0);    // keep BOOT low -> stay in the bootloader
-  pinMode(kPinBoot, INPUT);
+  // Keep BOOT driven low. Releasing it lets the AX8052's PB3 pull-up read high,
+  // and the bootloader then auto-runs an already-installed app before '?' can
+  // arrive. (cmd_run releases it later, after the app has been started.)
+  digitalWrite(kPinBoot, 0);
   pinMode(kPinResetN, INPUT);
 }
 
@@ -191,9 +193,12 @@ static void cmd_uart(void) {
   // No exit sentinel: fully transparent. Runs until the ESP32 is physically
   // reset, which drops loop() back to the flasher console.
   for (;;) {
-    if (Serial.available()) Serial1.write((uint8_t)Serial.read());
-    while (Serial1.available()) Serial.write(Serial1.read());
-    delay(1);
+    // Drain both directions completely: the old one-byte-per-loop with a 1 ms
+    // delay could forward only ~1 kB/s, so a 38400 hex upload overflowed the
+    // USB CDC receive buffer and the bootloader saw dropped/merged characters.
+    while (Serial.available()) Serial1.write((uint8_t)Serial.read());
+    while (Serial1.available()) Serial.write((uint8_t)Serial1.read());
+    delay(0);
   }
 }
 
@@ -236,9 +241,9 @@ static void cmd_relay(void) {
   Serial.println("bridge: transparent console<->UART0 @115200; reboot the ESP32 to leave");
   Serial.flush();
   for (;;) {
-    if (Serial.available()) Serial1.write((uint8_t)Serial.read());
-    if (Serial1.available()) Serial.write((uint8_t)Serial1.read());
-    delay(1);
+    while (Serial.available()) Serial1.write((uint8_t)Serial.read());
+    while (Serial1.available()) Serial.write((uint8_t)Serial1.read());
+    delay(0);
   }
 }
 

@@ -445,7 +445,7 @@ def _read_line(port, seconds):
     return buf
 
 
-def uart_flash(port, hex_path, line_delay=0.01):
+def uart_flash(port, hex_path, line_delay=0.02):
     """Flash a .hex file through the ESP32 UART0 bridge.
 
     The `uart` console command makes the ESP32 enter the AX8052 bootloader and
@@ -638,7 +638,7 @@ def run_command(port, args):
             return len(re.findall(r"(?m)^scan \d+ ", text)) >= SCAN_LINES
         transact(port, "scan", 30, done)
     elif cmd == "uart":
-        uart_flash(port, args.hexfile, line_delay=getattr(args, "line_delay", 0.01))
+        uart_flash(port, args.hexfile, line_delay=getattr(args, "line_delay", 0.02))
     elif cmd == "probe":
         uart_probe(port)
     elif cmd == "raw":
@@ -694,7 +694,7 @@ def build_parser():
 
     uart = sub.add_parser("uart", help="flash a .hex through the UART0 bootloader bridge")
     uart.add_argument("hexfile", help="Intel-hex firmware file")
-    uart.add_argument("--line-delay", default=0.01, type=float,
+    uart.add_argument("--line-delay", default=0.02, type=float,
                       help="seconds between hex lines (default 0.01)")
     sub.add_parser("probe", help="enter the UART bridge, print the bootloader banner, exit (no flash)")
     raw = sub.add_parser("raw", help="enter the UART bridge and dump raw bytes (diagnostic)")

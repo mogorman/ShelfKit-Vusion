@@ -9,7 +9,7 @@ from tqdm import tqdm
 
 class AxsemFlasher:
     def __init__(self, port, baudrate=38400, timeout=1,
-                 open_loop=False, erase_wait=3.0, boot_low=True, line_delay=0.01,
+                 open_loop=False, erase_wait=3.0, boot_low=True, line_delay=0.02,
                  timing=False, dtr_off=False, settle=0.1, no_boot=False,
                  esp32_relay=False):
         self.port = port
@@ -344,7 +344,7 @@ def main():
     parser.add_argument('--boot-high', action='store_true',
                         help='drive BOOT (PB3) high during reset instead of low; '
                              'use if your jig inverts the line')
-    parser.add_argument('--line-delay', type=float, default=0.01,
+    parser.add_argument('--line-delay', type=float, default=0.02,
                         help='open-loop seconds between hex lines (default: 0.01)')
     parser.add_argument('--timing', action='store_true',
                         help='stamp boot edges + banner + K->OK erase duration '
