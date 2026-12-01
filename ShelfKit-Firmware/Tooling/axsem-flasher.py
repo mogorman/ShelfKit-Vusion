@@ -67,6 +67,12 @@ class AxsemFlasher:
                 rtscts=False,
                 dsrdtr=False
             )
+            # Release the handshake lines the moment the port opens: most
+            # adapters assert both, which holds the board in reset (RTS) and
+            # forces the bootloader at the next reset (DTR on PB3). Released,
+            # a reset or power cycle boots the app, and --listen sees it run.
+            self.serial.dtr = False
+            self.serial.rts = False
             return True
         except Exception as e:
             print(f"Error opening port {self.port}: {e}")
