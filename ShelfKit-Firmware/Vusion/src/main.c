@@ -68,8 +68,12 @@ static void display_test(void)
         spi_transfer(0xFF);
     spi_deselect(SPI_DEV_EPD);
     epd_refresh_begin();
-    log_puts("refresh fired, pinb=");
+    log_puts("refresh fired, pa=");
+    log_hex8(PORTA);
+    log_puts(" pinb=");
     log_hex8(PINB);
+    log_puts(" vdd=");
+    log_dec(shelfhw_measure_vdd());
     log_puts("\r\n");
     for (i = 0; i < 5000; i++)
         delay(1000);
