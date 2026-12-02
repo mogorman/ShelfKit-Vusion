@@ -1,6 +1,119 @@
 {
   "lockfile_version": "1",
   "packages": {
+    "ffmpeg@latest": {
+      "last_modified": "2026-11-30T15:28:41Z",
+      "resolved": "github:NixOS/nixpkgs/19160084b0cc42000496021458929aa1b5c34f81#ffmpeg",
+      "source": "devbox-search",
+      "version": "9.0.2",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/9vmyfbjv3jmr95y2szf3y1jff7b0d770-ffmpeg-9.0.2-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/wgicf4w3ck4hgxl5i4rd884md87nyzr0-ffmpeg-9.0.2-man",
+              "default": true
+            },
+            {
+              "name": "data",
+              "path": "/nix/store/3vbs1g1x66kd803pwcrch6x3yiwid3zk-ffmpeg-9.0.2-data"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/ss93271gdl5jy7cfjc1mhgiw76kssr4v-ffmpeg-9.0.2-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/9m7l78z07mfqxh0ic0hnmfarahrdbn3r-ffmpeg-9.0.2-doc"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/2xclcp32y5rxj3i9h22nxm51dc71plyl-ffmpeg-9.0.2-lib"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/k20i4ffk71mqg7gsrvanz8j8xhzw36n0-ffmpeg-9.0.2"
+            }
+          ],
+          "store_path": "/nix/store/9vmyfbjv3jmr95y2szf3y1jff7b0d770-ffmpeg-9.0.2-bin"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/k54lbzdda96ydsscyha5pi7bm7dgkqcy-ffmpeg-9.0.2-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/p3w019l29jqxn3iy36j0g4r4xj3dgd2b-ffmpeg-9.0.2-man",
+              "default": true
+            },
+            {
+              "name": "data",
+              "path": "/nix/store/zxs7hyqy8529qgdafnla0s400xkd810s-ffmpeg-9.0.2-data"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/p328dvdw0m4z16jra5wnvdccfpwlss4j-ffmpeg-9.0.2-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/di98rg9aka8v80zrp2qws428fiz3z7sv-ffmpeg-9.0.2-doc"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/s2xp3xhq46qvbz8mlmqab672slmg0yw2-ffmpeg-9.0.2-lib"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/z71ixwc580a0j0yjjy1468pldfdp0rpf-ffmpeg-9.0.2"
+            }
+          ],
+          "store_path": "/nix/store/k54lbzdda96ydsscyha5pi7bm7dgkqcy-ffmpeg-9.0.2-bin"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "bin",
+              "path": "/nix/store/7bkyv5w5fwijn8mgsqdqpmcd88gvr520-ffmpeg-9.0.2-bin",
+              "default": true
+            },
+            {
+              "name": "man",
+              "path": "/nix/store/npv3jpnr1zcccfwdwkrwj5b2fxsc5c2p-ffmpeg-9.0.2-man",
+              "default": true
+            },
+            {
+              "name": "data",
+              "path": "/nix/store/ib2dmdcya8il2li49my647vyk3if673p-ffmpeg-9.0.2-data"
+            },
+            {
+              "name": "dev",
+              "path": "/nix/store/48vimn7avai155z8nasws3g9ja4wh0r5-ffmpeg-9.0.2-dev"
+            },
+            {
+              "name": "doc",
+              "path": "/nix/store/q66lmx3blhy7flwb1ysb3782jg8jd5jy-ffmpeg-9.0.2-doc"
+            },
+            {
+              "name": "lib",
+              "path": "/nix/store/ksgkyc3dmh843i3khl4j5snpf3hy49nw-ffmpeg-9.0.2-lib"
+            },
+            {
+              "name": "out",
+              "path": "/nix/store/nx180v5nzs2vbjqjcl5k0fqp11agijq5-ffmpeg-9.0.2"
+            }
+          ],
+          "store_path": "/nix/store/7bkyv5w5fwijn8mgsqdqpmcd88gvr520-ffmpeg-9.0.2-bin"
+        }
+      }
+    },
     "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312": {
       "last_modified": "1970-01-01T00:00:00Z",
       "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312"
@@ -13,9 +126,77 @@
       "last_modified": "1970-01-01T00:00:00Z",
       "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312Packages.pyserial"
     },
+    "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312Packages.tqdm": {
+      "last_modified": "1970-01-01T00:00:00Z",
+      "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312Packages.tqdm"
+    },
     "github:NixOS/nixpkgs/nixpkgs-unstable": {
       "last_modified": "2026-11-10T04:36:05Z",
       "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503?lastModified=1794285365&narHash=sha256-wZbTou%2BANeUoN7ojuMBOPU9D4qMZ96MLxcDp2BzmIUY%3D"
+    },
+    "platformio@latest": {
+      "last_modified": "2026-10-02T22:55:44Z",
+      "resolved": "github:NixOS/nixpkgs/55ba7f49ef2962b42cbd126522b7df5f95037679#platformio",
+      "source": "devbox-search",
+      "version": "6.1.19",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/6r8rir3v5xqq0ir2q5axjbdlnhs7ypyy-platformio-6.1.19",
+              "default": true
+            },
+            {
+              "name": "dist",
+              "path": "/nix/store/xasn4hc5kcmd4gmn9r3fv63kijw5ljly-platformio-6.1.19-dist"
+            },
+            {
+              "name": "udev",
+              "path": "/nix/store/xqfw8wj1l9zgwxbmhfshgq8dxlh8129n-platformio-6.1.19-udev"
+            }
+          ],
+          "store_path": "/nix/store/6r8rir3v5xqq0ir2q5axjbdlnhs7ypyy-platformio-6.1.19"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/asab97dhijqk3y8khxi7a8mca7bvv3s8-platformio-6.1.19",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/asab97dhijqk3y8khxi7a8mca7bvv3s8-platformio-6.1.19"
+        },
+        "x86_64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/iffdcacr1v0zpbhzwrrym3700jp988zx-platformio-6.1.19",
+              "default": true
+            },
+            {
+              "name": "dist",
+              "path": "/nix/store/zzdigjbh2jqlk0ybbwadjs39axijvkaa-platformio-6.1.19-dist"
+            },
+            {
+              "name": "udev",
+              "path": "/nix/store/xxy2licz5y7n556r03chw9r76dd7sjzk-platformio-6.1.19-udev"
+            }
+          ],
+          "store_path": "/nix/store/iffdcacr1v0zpbhzwrrym3700jp988zx-platformio-6.1.19"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1slw1lns8n5qyawhmj6ifyzrran5284z-platformio-6.1.19",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/1slw1lns8n5qyawhmj6ifyzrran5284z-platformio-6.1.19"
+        }
+      }
     }
   }
 }
