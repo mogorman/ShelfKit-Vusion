@@ -9,6 +9,15 @@
  * Tooling/set-id.py, and the id survives firmware updates. */
 #define SHELF_NET_ID        0x5A
 
+/* 1 = display test build: blank the panel to pure white and idle forever. No
+ * radio, no polling, no NFC, no identity write - the glass is the only thing
+ * this firmware does, for webcam verification of the panel refresh path.
+ * Build with:
+ *   build-all.py --targets vusion --define SHELF_DISPLAY_TEST=1 --no-record */
+#ifndef SHELF_DISPLAY_TEST
+#define SHELF_DISPLAY_TEST  0
+#endif
+
 /* 1 = put the transceiver into its deep-sleep mode between polls (and, with
  * SHELF_XTAL_OFF, stop forcing the 26 MHz crystal).
  *

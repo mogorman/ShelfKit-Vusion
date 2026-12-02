@@ -25,6 +25,33 @@
 #include "pwr.h"
 #include "shelf_id.h"
 #include "nfc_cfg.h"
+#if SHELF_DISPLAY_TEST
+#include "epd.h"
+#include "spi.h"
+#endif
+
+#if SHELF_DISPLAY_TEST
+/* Display test firmware: blank the panel to pure white, park it, and idle.
+ * Nothing else runs - no radio, no polling, no NFC - so the glass is the only
+ * thing this build does. E-paper holds the white image with the rail cut. */
+static void display_test(void)
+{
+    uint16_t i;
+
+    pwr_on();
+    for (i = 0; i < 1000; i++)   /* let the rail settle (proven: 1 s) */
+        delay(1000);
+    spi_init();
+    epd_open();
+    log_puts("display test: white\r\n");
+    epd_clear(0xFF, 0xFF);
+    log_puts("display test: idle\r\n");
+    epd_sleep();
+    pwr_off();
+    for (;;)
+        shelfhw_poll();
+}
+#endif
 
 static struct wtimer_desc __xdata poll_timer;
 static uint8_t __xdata poll_payload[SM_POLL_EXT_LEN];
@@ -523,6 +550,9 @@ void main(void)
      * page program is not accepted (the identity write failed with "read back
      * ffff" until an image had been pushed, i.e. until pwr_init() had run). */
     pwr_init();
+#if SHELF_DISPLAY_TEST
+    display_test();                     /* never returns */
+#endif
 #if SHELF_POWER_LINES
     pwr_on();
 #endif
