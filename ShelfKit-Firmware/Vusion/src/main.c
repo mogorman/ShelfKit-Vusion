@@ -39,12 +39,22 @@ static void display_test(void)
     uint16_t i;
 
     pwr_on();
+    log_puts("pa=");
+    log_hex8(PORTA);
+    log_puts(" pinb=");
+    log_hex8(PINB);
+    log_puts("\r\n");
     for (i = 0; i < 1000; i++)   /* let the rail settle (proven: 1 s) */
         delay(1000);
     spi_init();
     epd_open();
+    log_puts("pinb=");
+    log_hex8(PINB);
+    log_puts("\r\n");
     log_puts("display test: refresh busy=");
     log_dec(epd_clear(0xFF, 0xFF));
+    log_puts(" pinb=");
+    log_hex8(PINB);
     log_puts("\r\n");
     log_puts("display test: idle\r\n");
     epd_sleep();
