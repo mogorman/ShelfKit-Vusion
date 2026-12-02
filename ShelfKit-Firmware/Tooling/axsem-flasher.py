@@ -163,10 +163,17 @@ class AxsemFlasher:
         # a line contains "Bootloader" (same pattern as check_programming).
         self.serial.write(b"?")
         deadline = time.monotonic() + 2.5
+        raw = b""
         while time.monotonic() < deadline:
-            line = self.serial.readline().decode('utf-8', errors='ignore').strip()
+            chunk = self.serial.readline()
+            raw += chunk
+            line = chunk.decode('utf-8', errors='ignore').strip()
             if "Bootloader" in line:
                 return line
+        # No banner: dump everything the port actually produced, raw. Empty =
+        # nothing reaches the adapter RX (wiring/baud); garbage = baud mismatch;
+        # OTA lines without a banner = the bootloader never reached its loop.
+        print(f"  no banner; raw bytes from board ({len(raw)}): {raw!r}")
         return ""
 
     def probe(self):
