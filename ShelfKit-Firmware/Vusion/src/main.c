@@ -28,6 +28,7 @@
 #if SHELF_DISPLAY_TEST
 #include "epd.h"
 #include "spi.h"
+#include "flash.h"
 #endif
 
 #if SHELF_DISPLAY_TEST
@@ -53,6 +54,16 @@ static void display_test(void)
     for (i = 0; i < 1000; i++)   /* let the rail settle (proven: 1 s) */
         delay(1000);
     spi_init();
+    /* prove the app's SPI on the shared bus: the flash must answer 0x9F */
+    extflash_release_powerdown();
+    spi_select(SPI_DEV_FLASH);
+    spi_transfer(0x9F);
+    log_puts("flash ");
+    log_hex8(spi_transfer(0x00));
+    log_hex8(spi_transfer(0x00));
+    log_hex8(spi_transfer(0x00));
+    spi_deselect(SPI_DEV_FLASH);
+    log_puts("\r\n");
     epd_open();
     log_puts("pinb=");
     log_hex8(PINB);
