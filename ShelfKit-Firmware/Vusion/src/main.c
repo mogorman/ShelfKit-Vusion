@@ -33,7 +33,13 @@
 #if SHELF_DISPLAY_TEST
 /* Display test firmware: blank the panel to pure white, park it, and idle.
  * Nothing else runs - no radio, no polling, no NFC - so the glass is the only
- * thing this build does. E-paper holds the white image with the rail cut. */
+ * thing this build does. E-paper holds the white image with the rail cut.
+ *
+ * The refresh is fired with epd_refresh_begin() and a fixed wait: on this board
+ * the BUSY pin reads low and never leaves it, so the BUSY-based waits time out
+ * and epd_sleep()'s POF would cut a waveform that may still be running - the
+ * glass would keep the old image. 20 s covers a BWR refresh (~15 s warm,
+ * slower cold) and fits the 30 s webcam check window. */
 static void display_test(void)
 {
     uint16_t i;
@@ -51,14 +57,33 @@ static void display_test(void)
     log_puts("pinb=");
     log_hex8(PINB);
     log_puts("\r\n");
-    log_puts("display test: refresh busy=");
-    log_dec(epd_clear(0xFF, 0xFF));
-    log_puts(" pinb=");
+    epd_stream_begin(0x10);                 /* black/white plane: white */
+    spi_select(SPI_DEV_EPD);
+    for (i = 0; i < EPD_PLANE_BYTES; i++)
+        spi_transfer(0xFF);
+    spi_deselect(SPI_DEV_EPD);
+    epd_stream_begin(0x13);                 /* red plane: clear */
+    spi_select(SPI_DEV_EPD);
+    for (i = 0; i < EPD_PLANE_BYTES; i++)
+        spi_transfer(0xFF);
+    spi_deselect(SPI_DEV_EPD);
+    epd_refresh_begin();
+    log_puts("refresh fired, pinb=");
     log_hex8(PINB);
     log_puts("\r\n");
-    log_puts("display test: idle\r\n");
+    for (i = 0; i < 5000; i++)
+        delay(1000);
+    log_puts("t=5 pinb=");
+    log_hex8(PINB);
+    log_puts("\r\n");
+    for (i = 0; i < 15000; i++)
+        delay(1000);
+    log_puts("t=20 pinb=");
+    log_hex8(PINB);
+    log_puts("\r\n");
     epd_sleep();
     pwr_off();
+    log_puts("display test: idle\r\n");
     for (;;)
         shelfhw_poll();
 }
