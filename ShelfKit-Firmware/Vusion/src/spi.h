@@ -3,20 +3,17 @@
  * @brief Minimal hardware SPI master driver for the AX8052 (AX8052F143)
  *
  * Uses the AX8052's built-in SPI master/slave controller in master mode,
- * SPI mode 0 (CPOL=0, CPHA=0), MSB first - the same configuration the
- * vendor LibMF SDK uses to drive SPI displays (see libraries/libmf/source/
- * lcdinit.c), and exactly what the IL0373 e-paper controller expects.
+ * SPI mode 0 (CPOL=0, CPHA=0), MSB first - what the IL0373 e-paper
+ * controller requires (the clock mode is set by SPCLKSRC bits 7:6).
  *
  * Pin assignments (see board.h and documentation/signal-list.md):
  *   PC1 = SCK, PC2 = MOSI, PC3 = MISO
  *   chip selects: PA1 = EPD, PB1 = NFC, PC0 = FLASH (all active low)
  *
- * Register semantics (verified against vendor SDK usage):
- *   SPCLKSRC  bits[2:0] = clock source (same values as the CLKSRC_* enum
- *             in libmftypes.h: 6 = SYSCLK, 7 = OFF); upper bits = prescaler.
- *             Proven settings: 0x07 = SPI off, 0x06 = SYSCLK/1 (board.h),
- *             0xD8 = vendor display clock (LibMF lcdinit.c).
- *   SPMODE    0x01 = master, mode 0, MSB first. Bit 3 = hardware busy flag.
+ * Register semantics (SPCLKSRC per AND9349 Table, SPMODE per vendor SDK usage):
+ *   SPCLKSRC  bits 7:6 = SPSCKPH/SPSCKINV (CPHA/CPOL), bits 5:3 = prescaler,
+ *             bits 2:0 = source (000 FRCOSC 20 MHz ... 110 SysClock, 111 off).
+ *   SPMODE    0x01 = master, MSB first. Bit 3 = hardware busy flag.
  *   SPSHREG   write = start one 8-bit transfer, read = last received byte
  *   SPSTATUS  bit 0 = transfer complete (RX data valid), cleared by reading
  *             SPSHREG. bit 2 = TX done.
@@ -28,9 +25,13 @@
 #include <ax8052f143.h>
 #include <libmftypes.h>
 
-/* SPI clock source byte (see header comment). Change the #define to tune. */
-#define SPI_CLKSRC_BYTE  0xD8    /* vendor display clock (LibMF lcdinit.c) - slow and display-safe */
-// #define SPI_CLKSRC_BYTE 0x06  /* SYSCLK, prescaler 1 (too fast for the e-paper panel) */
+/* SPI clock byte (see the header comment for the bit layout):
+ *   bits 7:6 = SPSCKPH/SPSCKINV (CPHA/CPOL), bits 5:3 = prescaler, bits 2:0 = source.
+ * 0x18 = FRCOSC/8 = 2.5 MHz with CPHA=CPOL=0, i.e. SPI mode 0 - what the IL0373
+ * e-paper panel needs. 0xD8 (the LibMF TFT-LCD clock) sets bits 7:6, i.e. mode 3,
+ * which the panel does not react to (BUSY never pulses) even though the passive
+ * SPI flash still reads fine. */
+#define SPI_CLKSRC_BYTE  0x18
 
 /* Devices on the shared SPI bus */
 typedef enum {
