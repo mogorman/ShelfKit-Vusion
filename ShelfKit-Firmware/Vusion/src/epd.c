@@ -186,7 +186,7 @@ uint8_t epd_busy_active(void)
     return EPD_BUSY != refresh_idle;
 }
 
-void epd_clear(uint8_t bw_byte, uint8_t red_byte)
+uint8_t epd_clear(uint8_t bw_byte, uint8_t red_byte)
 {
     uint16_t i;
 
@@ -202,7 +202,7 @@ void epd_clear(uint8_t bw_byte, uint8_t red_byte)
         spi_transfer(red_byte);
     spi_deselect(SPI_DEV_EPD);
 
-    (void)epd_refresh();
+    return epd_refresh();
 }
 
 void epd_display(const uint8_t *bw_plane, const uint8_t *red_plane)

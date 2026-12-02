@@ -43,8 +43,9 @@ static void display_test(void)
         delay(1000);
     spi_init();
     epd_open();
-    log_puts("display test: white\r\n");
-    epd_clear(0xFF, 0xFF);
+    log_puts("display test: refresh busy=");
+    log_dec(epd_clear(0xFF, 0xFF));
+    log_puts("\r\n");
     log_puts("display test: idle\r\n");
     epd_sleep();
     pwr_off();

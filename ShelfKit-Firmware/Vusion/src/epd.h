@@ -59,8 +59,8 @@ void epd_sleep(void);
 
 /* Fill the whole screen with constant plane values and refresh.
  * 0x00 = ink, 0xFF = white, so epd_clear(0xFF, 0xFF) = all white.
- * No framebuffer needed. */
-void epd_clear(uint8_t bw_byte, uint8_t red_byte);
+ * No framebuffer needed. Returns the refresh BUSY status (0 = never reacted). */
+uint8_t epd_clear(uint8_t bw_byte, uint8_t red_byte);
 
 /* Send one data command (IL0373 0x10 = black/white plane, 0x13 = red
  * plane) followed by len image bytes. CS is handled internally. Use this
