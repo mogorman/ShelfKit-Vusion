@@ -11,7 +11,7 @@ class AxsemFlasher:
     def __init__(self, port, baudrate=38400, timeout=1,
                  open_loop=False, erase_wait=3.0, boot_low=True, line_delay=0.02,
                  timing=False, dtr_off=False, settle=0.1, no_boot=False,
-                 esp32_relay=False, app_relay=False):
+                 esp32_relay=False, app_relay=False, keep_boot=False):
         self.port = port
         self.baudrate = baudrate
         self.timeout = timeout
@@ -48,6 +48,11 @@ class AxsemFlasher:
         # just started instead of stuck in the 38400 bootloader relay. The app
         # runs at 115200; 'relay' re-begins the relay at that rate (no reset).
         self.app_relay = app_relay
+        # keep_boot: leave DTR (BOOT/PB3) asserted after the dance. For jigs where
+        # a DTR edge resets the target: releasing it would re-reset into the app.
+        # Held for the whole session; close() deasserts it, re-resetting into the
+        # app at the end.
+        self.keep_boot = keep_boot
         self.t0 = None
 
     def _stamp(self, label):
@@ -154,6 +159,9 @@ class AxsemFlasher:
         self._stamp("reset release -> boot")
         self.set_reset_pin(False)    # end idle; chip boots into the bootloader
         time.sleep(0.1)
+        if self.keep_boot:
+            self._stamp("boot held (keep-boot: a DTR edge would re-reset into the app)")
+            return
         self._stamp("boot release")
         self.set_boot_pin(False)
     
@@ -417,6 +425,11 @@ def main():
     parser.add_argument('--boot-high', action='store_true',
                         help='drive BOOT (PB3) high during reset instead of low; '
                              'use if your jig inverts the line')
+    parser.add_argument('--keep-boot', action='store_true',
+                        help='leave DTR (BOOT/PB3) asserted after the dance, for '
+                             'jigs where a DTR edge resets the target: releasing it '
+                             'would re-reset into the app. close() drops it at the '
+                             'end, which re-resets into the app')
     parser.add_argument('--line-delay', type=float, default=0.02,
                         help='open-loop seconds between hex lines (default: 0.01)')
     parser.add_argument('--timing', action='store_true',
@@ -519,7 +532,8 @@ def main():
                              timing=args.timing,
                             dtr_off=args.dtr_off,
                             settle=args.settle,
-                            no_boot=args.no_boot)
+                            no_boot=args.no_boot,
+                            keep_boot=args.keep_boot)
         if args.try_both:
             return 0 if probe.probe_both() else 1
         return 0 if probe.probe() is True else 1
@@ -539,7 +553,8 @@ def main():
                            dtr_off=args.dtr_off,
                            settle=args.settle,
                            esp32_relay=args.esp32,
-                           app_relay=args.app_relay)
+                           app_relay=args.app_relay,
+                           keep_boot=args.keep_boot)
     success = flasher.flash(args.hex_file)
 
     return 0 if success else 1
