@@ -158,10 +158,16 @@ class AxsemFlasher:
         self.set_boot_pin(False)
     
     def get_banner(self):
+        # The board may still be flushing its boot stream (OTA jedec/hdr/none)
+        # when '?' lands, so the banner is not always the first line. Scan until
+        # a line contains "Bootloader" (same pattern as check_programming).
         self.serial.write(b"?")
-        time.sleep(0.1)
-        response = self.serial.readline().decode('utf-8', errors='ignore').strip()
-        return response
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            line = self.serial.readline().decode('utf-8', errors='ignore').strip()
+            if "Bootloader" in line:
+                return line
+        return ""
 
     def probe(self):
         # Safe boot-entry check: enter boot mode, read the banner, then stop --
