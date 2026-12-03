@@ -110,9 +110,13 @@ void epd_open(void)
     /* Power on, then wait for the booster */
     (void)epd_cmd_wait(0x04, 300, 2500);
 
-    /* Panel setting: LUT from OTP, BWR format */
+    /* Panel setting (PSR): LUT from OTP, BWR format. Two data bytes - 0x0F then
+     * 0x0D - as driven by the stock CC2510 firmware on this Pervasive
+     * E2266JS0C2 panel. The second byte is required; dropping it misaligns
+     * every following command and the refresh never runs. */
     epd_cmd(0x00);
     epd_data(0x0F);
+    epd_data(0x0D);
 
     /* Resolution: 152 (wide) x 296 (tall) - the proven 3-byte form */
     epd_cmd(0x61);
