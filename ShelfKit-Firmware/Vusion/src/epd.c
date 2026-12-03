@@ -222,21 +222,6 @@ static const uint8_t __code lut_fast[5][6] = {
     {0x00, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x24 B2B: leave alone */
 };
 
-/* command, byte count, data...: the register-LUT reference settings, played
- * by epd_fast_begin() before the LUTs go up */
-static const uint8_t __code fast_init[] = {
-    0x01, 5, 0x03, 0x00, 0x2B, 0x2B, 0x09,   /* PWR: internal sources (spec §4.2-1) */
-    0x00, 2, 0x3F, 0x0D,                     /* PSR: LUTs from register, B/W mode */
-    0x30, 1, 0x3A,                           /* PLL: 100 Hz */
-    0x82, 1, 0x12,                           /* VCM_DC: -1.0 V */
-    /* CDI for B/W mode: VBD 00 floats the border HERE (B/W mode encodes the
-     * border differently than BWR mode, where 0xF7 floats it) and DDX[0]=1
-     * is the polarity our 0=ink convention needs. With 0xF7's DDX[0]=0 every
-     * changed pixel drove backwards and nothing moved - seen on hardware. */
-    0x50, 1, 0x17,
-    0xFF
-};
-
 static void lut_upload(uint8_t cmd, const uint8_t __code *grp)
 {
     uint8_t i;
@@ -251,17 +236,18 @@ static void lut_upload(uint8_t cmd, const uint8_t __code *grp)
 
 void epd_fast_begin(uint16_t y, uint16_t h)
 {
-    const uint8_t __code *p = fast_init;
-
     epd_open();
-    while (*p != 0xFF) {
-        uint8_t n = p[1];
-
-        epd_cmd(p[0]);
-        p += 2;
-        while (n--)
-            epd_data(*p++);
-    }
+    /* Register-LUT B/W mode (GxEPD2_290_T5 "partial update LUT"). The power
+     * settings only latch on a PON, and epd_open() powered the panel for the OTP
+     * config - so re-power (0x04, wait BUSY) after switching PSR, before the LUTs
+     * and the refresh go up. Without that second PON the 0x12 refresh had no valid
+     * waveform and BUSY never asserted (busy=0 on the bench). */
+    epd_cmd(0x01); epd_data(0x03); epd_data(0x00); epd_data(0x2B); epd_data(0x2B); epd_data(0x09);
+    epd_cmd(0x00); epd_data(0x3F); epd_data(0x0D);
+    (void)epd_cmd_wait(0x04, 300, 2500);
+    epd_cmd(0x30); epd_data(0x3A);
+    epd_cmd(0x82); epd_data(0x12);
+    epd_cmd(0x50); epd_data(0x17);
     lut_upload(0x20, lut_fast[0]);
     lut_upload(0x21, lut_fast[1]);
     lut_upload(0x22, lut_fast[2]);
