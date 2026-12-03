@@ -1930,7 +1930,7 @@ class App:
     # moment would usually be lost. Everything outbound is therefore queued and
     # delivered when its tag next announces itself.
 
-    def _stage(self, path, fit, dither):
+    def _stage(self, path, fit, dither, rows=None):
         """Render an image into DATA frames now, so the transfer can start the
         instant a tag polls.
 
@@ -1939,11 +1939,22 @@ class App:
         inside that. Rendering a PNG there is the one part that can be done before
         the poll, so it is. It also surfaces a bad image when the user clicks rather
         than a minute later.
+
+        rows ("Y0:COUNT") stages a partial window instead: only that band of the
+        planes, pushed through the tag's WBEGIN path. image_messages() validates
+        the band against the plane size.
         """
         from . import preview
 
         rendered = preview.render(Path(path), fit, dither)
-        return list(hubhost.image_messages(rendered.bw, rendered.red)), rendered
+        window = None
+        if rows:
+            try:
+                y, count = rows.split(":", 1)
+                window = (int(y), int(count))
+            except ValueError:
+                raise ValueError("rows is Y0:COUNT, e.g. 64:32")
+        return list(hubhost.image_messages(rendered.bw, rendered.red, window=window)), rendered
 
     def enqueue(self, kind: str, addr: int, label: str, **params) -> dict:
         with self.lock:
@@ -1968,13 +1979,17 @@ class App:
                     else:
                         fit = params.get("fit") or self.fit
                         dither = params.get("dither") or self.dither
-                    frames, rendered = self._stage(params.get("path"), fit, dither)
+                    frames, rendered = self._stage(
+                        params.get("path"), fit, dither,
+                        params.get("rows") if kind == "image" else None)
                     params["staged"] = (frames, rendered.key)
                     params["staged_note"] = (
                         f"{rendered.source[0]}x{rendered.source[1]}"
                         f"{f', rotation {rendered.angle} deg' if rendered.angle else ''}"
                         f" -> {rendered.fitted[0]}x{rendered.fitted[1]}, {fit}, {dither}"
                     )
+                    if kind == "image" and params.get("rows"):
+                        params["staged_note"] += f", rows {params['rows']}"
                 except Exception as exc:  # noqa: BLE001 - report at click time
                     return {"ok": False, "error": f"cannot prepare the image: {exc}"}
             source = params.get("source")

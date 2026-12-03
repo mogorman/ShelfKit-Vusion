@@ -38,7 +38,8 @@ long-lived poll connection per browser tab. The API is small and boring:
     POST /api/editor               {"fit": "cover", "dither": "threshold"}
     POST /api/image                {"path": "/abs/or/relative.png"}
     POST /api/preview              render the picked image (does not send)
-    POST /api/send                 {"addr": 256}
+    POST /api/send                 {"addr": 256, "rows": "64:32"}  queue the editor image;
+                                   rows (optional) sends only that band as a partial window
     POST /api/cancel
     POST /api/tags/<hex>           {"alias": "...", "notes": "...", "grid_row": 1, "grid_col": 3}
     POST /api/tags/layout          {"tags": [{"hex", "grid_row", "grid_col"}], "shelf_names": {}}
@@ -251,7 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(self.app.state(), HTTPStatus.CONFLICT)
                 result = self.app.enqueue(
                     "image", addr, image.name, path=str(image),
-                    fit=self.app.fit, dither=self.app.dither)
+                    fit=self.app.fit, dither=self.app.dither,
+                    rows=str(body.get("rows") or "").strip() or None)
                 return self._json({"result": result, "state": self.app.state()})
             if parts == ["api", "flash"]:
                 result = self.app.flash.start(

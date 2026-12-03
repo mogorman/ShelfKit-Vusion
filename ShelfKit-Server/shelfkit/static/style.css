@@ -628,6 +628,7 @@ tr.failed .state-word, tr.failed .detail { color: var(--red); font-weight: 500; 
   border-top: 1px solid var(--rule);
 }
 .push-bar .primary { min-height: 40px; padding-inline: 20px; font-size: var(--t-h2); }
+.push-bar input[type="text"] { width: 96px; }
 
 /* hub ---------------------------------------------------------------------- */
 .panes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 14px; }

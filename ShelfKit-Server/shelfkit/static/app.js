@@ -171,6 +171,7 @@ const ui = {
   editorWarn: $("editor-warn"),
   editorInfo: $("editor-preview-info"),
   editorPush: $("editor-push"),
+  editorRows: $("editor-rows"),
   editorPushNote: $("editor-push-note"),
   previewOriginal: $("preview-original"),
   previewDevice: $("preview-device"),
@@ -1893,20 +1894,24 @@ let pushing = false;
 async function pushImage() {
   const hexes = [...targets];
   if (!hexes.length) return;
+  const rows = ui.editorRows.value.trim();
   pushing = true;
   ui.editorPush.disabled = true;
   let queued = 0;
   try {
     for (const hex of hexes) {
-      const payload = await postJSON("/api/send", { addr: parseInt(hex, 16) });
+      const payload = await postJSON("/api/send",
+                                     rows ? { addr: parseInt(hex, 16), rows }
+                                          : { addr: parseInt(hex, 16) });
       if (payload.result?.ok) queued += 1;
       else toast(`${hex}: ${payload.result?.error || "not queued"}`, "bad");
       render(payload.state);
     }
     if (queued) {
+      const note = rows ? `, rows ${rows}` : "";
       toast(queued === 1
-        ? `Queued for ${hexes[0]}. It goes out when the tag next checks in.`
-        : `Queued for ${queued} tags. Each goes out when its tag next checks in.`);
+        ? `Queued for ${hexes[0]}${note}. It goes out when the tag next checks in.`
+        : `Queued for ${queued} tags${note}. Each goes out when its tag next checks in.`);
     }
   } catch (err) {
     toast(`Couldn't queue the image: ${err.message}`, "bad");

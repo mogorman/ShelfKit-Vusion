@@ -371,6 +371,34 @@ def main() -> int:
         check("the push decodes to the rendered image",
               planes_from(sent) == (bytes(img.bw), bytes(img.red)), len(sent))
 
+        # a partial push from the page: "rows" sends one band as a window
+        before = len(PORTS["SMOKE1"].frames)
+        result = post("/api/send", {"addr": 0x0100, "rows": "64:32"})["result"]
+        check("a rows push queues", result.get("ok") is True, result)
+        check("the rows push is delivered", wait_job(result["queued"]))
+        wframes = PORTS["SMOKE1"].frames[before:]
+        check("the rows push opens a window",
+              wframes[0][0] == hubhost.OP_WBEGIN
+              and (wframes[0][1] | (wframes[0][2] << 8)) == 64
+              and (wframes[0][3] | (wframes[0][4] << 8)) == 32, wframes[0])
+        band = bytearray()
+        plane = 0
+        for frame in wframes[1:]:
+            if frame[0] != hubhost.OP_CHUNK:
+                break
+            if frame[1] != plane:
+                check("the BW band is the image's rows 64..95",
+                      bytes(band) == bytes(img.bw)[64 * 19:96 * 19], len(band))
+                plane, band = 1, bytearray()
+            band += frame[4:]
+        check("the red band matches too",
+              plane == 1 and bytes(band) == bytes(img.red)[64 * 19:96 * 19], len(band))
+        check("the rows push is far smaller than a full one",
+              3 < len(wframes) < RAW_IMAGE_FRAMES // 4, len(wframes))
+        bad = post("/api/send", {"addr": 0x0100, "rows": "290:20"})["result"]
+        check("a band off the panel is refused at click time",
+              bad.get("ok") is False and "do not fit" in (bad.get("error") or ""), bad)
+
         # two transfers queued at once: the second must alternate, not wait. Run with
         # raw planes (as a dithered photo goes out): a compressed push is ~30 frames
         # and over before the second tag has even polled.
@@ -460,13 +488,19 @@ def main() -> int:
         check("the panel lists tag 0100", "0100" in disp.info()["shown"], disp.info())
         check("no change, no redraw", disp.tick() is False)
         check("the hub was released afterwards", app.display_busy is False)
+        before = len(hub.panel)
         for addr in list(app.tag_seen):                  # every tag silent for > 5 minutes
             app.tag_seen[addr] = time.time() - 400
-        time.sleep(1.1)
-        before = len(hub.panel)
-        check("a tag silent for 5 minutes leaves the panel", disp.tick() is True
-              and disp.info()["shown"] == [] and len(hub.panel) > before
-              and hub.panel[before][0] in (hubhost.OP_BEGIN, hubhost.OP_WBEGIN), disp.info())
+        # the display thread (2 s tick) does this draw, not the test's own tick():
+        # waiting for it keeps the check off the thread's schedule
+        end = time.time() + 15
+        while time.time() < end and disp.info()["shown"]:
+            time.sleep(0.05)
+        new = hub.panel[before:]
+        info = disp.info()
+        check("a tag silent for 5 minutes leaves the panel",
+              info["shown"] == [] and bool(new)
+              and new[0][0] in (hubhost.OP_BEGIN, hubhost.OP_WBEGIN), info)
         check("an empty, unchanged panel is left alone", disp.tick() is False)
 
         # ── the partial-refresh counter: a bump redraws only the changed rows ──
