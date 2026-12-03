@@ -237,17 +237,17 @@ static void lut_upload(uint8_t cmd, const uint8_t __code *grp)
 void epd_fast_begin(uint16_t y, uint16_t h)
 {
     epd_open();
-    /* Register-LUT B/W mode (GxEPD2_290_T5 "partial update LUT"). The power
-     * settings only latch on a PON, and epd_open() powered the panel for the OTP
-     * config - so re-power (0x04, wait BUSY) after switching PSR, before the LUTs
-     * and the refresh go up. Without that second PON the 0x12 refresh had no valid
-     * waveform and BUSY never asserted (busy=0 on the bench). */
+    /* Register-LUT mode per datasheet §4.2-1 (BWR, PSR 0xAF). Order matters: PWR,
+     * then PON (latches the power), then PSR/PLL/VCM/CDI, then the LUTs. epd_open()
+     * already did the reset, booster, TRES and a PON for the OTP config; this re-powers
+     * for the register config. (Viability checkpoint: if 0x12 still gives busy=0 with
+     * the correct mode/order, the borrowed LUT *values* are the problem, not the init.) */
     epd_cmd(0x01); epd_data(0x03); epd_data(0x00); epd_data(0x2B); epd_data(0x2B); epd_data(0x09);
-    epd_cmd(0x00); epd_data(0x3F); epd_data(0x0D);
     (void)epd_cmd_wait(0x04, 300, 2500);
+    epd_cmd(0x00); epd_data(0xAF);
     epd_cmd(0x30); epd_data(0x3A);
     epd_cmd(0x82); epd_data(0x12);
-    epd_cmd(0x50); epd_data(0x17);
+    epd_cmd(0x50); epd_data(0x77);
     lut_upload(0x20, lut_fast[0]);
     lut_upload(0x21, lut_fast[1]);
     lut_upload(0x22, lut_fast[2]);
