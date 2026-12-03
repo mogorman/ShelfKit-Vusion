@@ -1935,7 +1935,7 @@ class App:
     # moment would usually be lost. Everything outbound is therefore queued and
     # delivered when its tag next announces itself.
 
-    def _stage(self, path, fit, dither, rows=None, old_bw=None):
+    def _stage(self, path, fit, dither, rows=None, old_bw=None, mode="auto"):
         """Render an image into DATA frames now, so the transfer can start the
         instant a tag polls.
 
@@ -1949,6 +1949,13 @@ class App:
         planes, through the tag's WBEGIN path - and with the fast B/W LUTs when
         the band holds no red ink, in which case old_bw supplies the OLD rows the
         drive compares against. image_messages() validates the band size.
+
+        mode selects how a window is driven: "auto" (default) uses the fast B/W
+        wave when the band is red-free and a previous frame (old_bw) is known,
+        else the normal waveform; "slow" always uses the normal waveform; "fast"
+        asks for the B/W wave and falls back to slow (honored only when the band
+        is red-free and old_bw is present - otherwise there is nothing to diff
+        against, or red would be dropped).
         """
         from . import preview
 
@@ -1962,7 +1969,8 @@ class App:
             except ValueError:
                 raise ValueError("rows is Y0:COUNT, e.g. 64:32")
             band = bytes(rendered.red)[window[0] * 19:(window[0] + window[1]) * 19]
-            fast = band == b"\xff" * (window[1] * 19) and old_bw is not None
+            can_fast = band == b"\xff" * (window[1] * 19) and old_bw is not None
+            fast = False if mode == "slow" else can_fast
         frames = list(hubhost.image_messages(rendered.bw, rendered.red,
                                              window=window, fast=fast, old_bw=old_bw))
         return frames, rendered, window, fast
@@ -1991,10 +1999,11 @@ class App:
                         fit = params.get("fit") or self.fit
                         dither = params.get("dither") or self.dither
                     rows = params.get("rows") if kind == "image" else None
+                    mode = params.get("mode") if kind == "image" else None
                     prev = self.tag_prev.get(addr)
                     frames, rendered, window, fast = self._stage(
                         params.get("path"), fit, dither, rows,
-                        prev[0] if rows else None)
+                        prev[0] if rows else None, mode or "auto")
                     params["staged"] = (frames, rendered.key)
                     params["staged_note"] = (
                         f"{rendered.source[0]}x{rendered.source[1]}"
@@ -2003,6 +2012,10 @@ class App:
                     )
                     if rows:
                         params["staged_note"] += f", rows {rows}" + (", fast" if fast else "")
+                        if mode == "fast" and not fast:
+                            params["staged_note"] += (
+                                " (fast not used: push a full frame first, and keep the "
+                                "band red-free)")
                     # the tag's last pushed planes: the OLD rows its next fast
                     # window drives against. A push that never delivers leaves
                     # them stale; the next full push repairs. Capped: 11 KB a tag.

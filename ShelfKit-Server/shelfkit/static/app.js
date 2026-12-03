@@ -172,6 +172,7 @@ const ui = {
   editorInfo: $("editor-preview-info"),
   editorPush: $("editor-push"),
   editorRows: $("editor-rows"),
+  editorMode: $("editor-mode"),
   editorPushNote: $("editor-push-note"),
   previewOriginal: $("preview-original"),
   previewDevice: $("preview-device"),
@@ -1895,13 +1896,14 @@ async function pushImage() {
   const hexes = [...targets];
   if (!hexes.length) return;
   const rows = ui.editorRows.value.trim();
+  const mode = ui.editorMode ? ui.editorMode.value : "auto";
   pushing = true;
   ui.editorPush.disabled = true;
   let queued = 0;
   try {
     for (const hex of hexes) {
       const payload = await postJSON("/api/send",
-                                     rows ? { addr: parseInt(hex, 16), rows }
+                                     rows ? { addr: parseInt(hex, 16), rows, mode }
                                           : { addr: parseInt(hex, 16) });
       if (payload.result?.ok) queued += 1;
       else toast(`${hex}: ${payload.result?.error || "not queued"}`, "bad");

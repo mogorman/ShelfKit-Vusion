@@ -27,6 +27,14 @@ uint32_t img_rx_panel_ticks(void);
  * done, a transfer that was abandoned) is put to sleep and its rail cut. */
 void img_rx_idle(void);
 
+/* The outcome of the last completed refresh, carried to the hub over the radio in the
+ * next poll (the tag's UART is off during panel ops). img_rx_result_pending() is 1
+ * until one poll has been ACKed carrying it; main.c reads img_res_busy straight into
+ * the poll and calls img_rx_result_done() on the ACK. */
+uint8_t img_rx_result_pending(void);
+void img_rx_result_done(void);
+extern uint8_t __xdata img_res_busy;   /* status low 2 bits | bit 3 = fast B/W path */
+
 /* Implemented in main.c: park the radio (deep sleep) and cancel the listen window. */
 void tag_radio_park(void);
 

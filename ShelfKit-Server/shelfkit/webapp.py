@@ -253,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.enqueue(
                     "image", addr, image.name, path=str(image),
                     fit=self.app.fit, dither=self.app.dither,
-                    rows=str(body.get("rows") or "").strip() or None)
+                    rows=str(body.get("rows") or "").strip() or None,
+                    mode=str(body.get("mode") or "auto").strip().lower() or "auto")
                 return self._json({"result": result, "state": self.app.state()})
             if parts == ["api", "flash"]:
                 result = self.app.flash.start(

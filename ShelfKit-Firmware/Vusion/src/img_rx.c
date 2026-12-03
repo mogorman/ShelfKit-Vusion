@@ -54,6 +54,13 @@ static uint16_t __xdata r_dt;
 static struct wtimer_desc __xdata refresh_timer;
 static uint32_t __xdata panel_ticks;    /* time spent in refresh waveforms, for the power estimate */
 
+/* The last finished refresh, reported to the hub over the radio (one-shot): the tag's
+ * own UART is off during panel ops, so this is how a bench learns whether a window drove.
+ * The three result bytes are read directly by main.c into the poll (no locals in the
+ * memory-tight poll/refresh callbacks). */
+static uint8_t __xdata img_result;      /* a result is waiting for the next ACKed poll */
+uint8_t __xdata img_res_busy;           /* status low 2 bits | bit 3 = fast B/W path */
+
 /* Bytes one plane of the transfer in progress takes: the whole frame, or just
  * the window rows of a WBEGIN transfer (full width, so win_h * 19 bytes). */
 static uint16_t plane_bytes(void)
@@ -252,6 +259,10 @@ static void refresh_done(uint8_t st)
             epd_window_end();      /* PTOUT before the panel goes to sleep */
         panel_off();
     }
+    /* which path the last refresh took, for the radio (the time stays in the log).
+     * Reported on the next check-in, not a dedicated poll: keeps this small. */
+    img_res_busy = (uint8_t)((st & 0x03) | (win_fast ? 0x08 : 0));
+    img_result = 1;
 }
 
 static void refresh_cb(struct wtimer_desc __xdata *desc)
@@ -366,4 +377,14 @@ void img_rx_idle(void)
 {
     if (panel_up && !active && !refreshing)
         panel_off();
+}
+
+uint8_t img_rx_result_pending(void)
+{
+    return img_result;
+}
+
+void img_rx_result_done(void)
+{
+    img_result = 0;
 }

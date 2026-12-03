@@ -89,6 +89,14 @@ static void log_rx(const struct sl_rx __xdata *rx)
             log_hex16((uint16_t)rx->payload[SM_POLL_VDD_LO] |
                       ((uint16_t)rx->payload[SM_POLL_VDD_HI] << 8));
         }
+        if (rx->len >= SM_POLL_IMG_LEN && rx->len < SM_POLL_EXT_LEN) {
+            /* a poll carrying the last panel refresh outcome (src is printed above):
+             * whether the (fast) window's waveform ran, for bench debugging */
+            log_puts(" img busy=");
+            log_dec(rx->payload[SM_POLL_IMG_BUSY] & 0x03);
+            if (rx->payload[SM_POLL_IMG_BUSY] & 0x08)
+                log_puts(" fast");
+        }
         if (rx->len >= SM_POLL_EXT_LEN) {
             /* a poll the user started with an NFC tap: version and power stats */
             log_puts(" fw=");

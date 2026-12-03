@@ -40,6 +40,14 @@
 #define SM_POLL_LIFE_D_LO   13      /* estimated battery life in days (CR2450), 0xFFFF = n/a */
 #define SM_POLL_LIFE_D_HI   14
 
+/* Extended POLL carrying the outcome of the last completed panel refresh (len
+ * SM_POLL_IMG_LEN): did the waveform actually run. Sent once, like the NFC poll, so a
+ * bench can see over the radio whether a (fast) partial window really drove the glass -
+ * the tag's own UART is off during panel ops (RST shares the UART RX pin), so this is the
+ * reliable channel. The refresh time stays in the tag's own log. */
+#define SM_POLL_IMG_LEN     7
+#define SM_POLL_IMG_BUSY    6       /* low 2 bits: 0 = never ran, 1 = ran + settled, 2 = timed out; bit 3 = fast B/W path */
+
 #define SM_RSP_LEN          3
 #define SM_RSP_CMD          0
 #define SM_RSP_RSSI         1

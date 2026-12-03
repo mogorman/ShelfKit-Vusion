@@ -284,6 +284,7 @@ static void listen_cb(struct wtimer_desc __xdata *desc)
 static uint8_t __xdata rsp_ok;          /* this poll got a full reply */
 static uint8_t __xdata rsp_data;        /* ... and it says data follows */
 static uint16_t __xdata listen_ms;
+static uint8_t __xdata sent_ext;        /* the extension the last sent poll carried: 0 none, 1 nfc, 2 img */
 #define RSP  (done->rsp)
 
 #if SHELF_RADIO_SLEEP
@@ -299,7 +300,7 @@ void tag_radio_park(void)
     }
 }
 #else
-void tag_radio_park(void) {}
+ void tag_radio_park(void) {}
 #endif
 
 static void on_done(const struct sl_done __xdata *done)
@@ -319,6 +320,8 @@ static void on_done(const struct sl_done __xdata *done)
     if (done->result == SL_OK) {
         fails = 0;
         nfc_info = 0;      /* the hub has the version now */
+        if (sent_ext == 2)
+            img_rx_result_done();    /* the hub has the refresh outcome now */
         log_puts("poll ok att=");
         log_dec(done->attempts);
         log_puts(" rssi=");
@@ -485,6 +488,7 @@ static void poll_cb(struct wtimer_desc __xdata *desc)
     poll_payload[SM_POLL_RSSI] = (uint8_t)last_hub_rssi;
 
     poll_len = SM_POLL_LEN;
+    sent_ext = 0;
     if (nfc_info) {
         /* only for the first poll after a reset and a poll the user started with a tap:
          * which firmware this is and how the battery is doing. Nothing extra goes over
@@ -506,6 +510,12 @@ static void poll_cb(struct wtimer_desc __xdata *desc)
         poll_payload[SM_POLL_LIFE_D_LO] = (uint8_t)pow_total_ms;
         poll_payload[SM_POLL_LIFE_D_HI] = (uint8_t)(pow_total_ms >> 8);
         poll_len = SM_POLL_EXT_LEN;
+        sent_ext = 1;
+    } else if (img_rx_result_pending()) {
+        /* which path the last refresh took, one-shot (the hub's UART log shows it) */
+        poll_payload[SM_POLL_IMG_BUSY] = img_res_busy;
+        poll_len = SM_POLL_IMG_LEN;
+        sent_ext = 2;
     }
     if (sl_send(SL_NODE_HUB, SL_T_POLL, poll_payload, poll_len) != SL_OK) {
         log_puts("poll skipped, previous still in flight\r\n");

@@ -211,8 +211,17 @@
             <input id="editor-rows" type="text" size="8" inputmode="numeric" autocomplete="off"
                    spellcheck="false" placeholder="rows y:h"
                    title="Partial window: send only these rows of the image (e.g. 64:32 for
-rows 64..95), the rest of the glass is left as it is. A band with no red ink is driven
-fast and flicker-free. Empty = the whole frame.">
+ rows 64..95), the rest of the glass is left as it is. A band with no red ink is driven
+ fast and flicker-free. Empty = the whole frame.">
+            <select id="editor-mode"
+                    title="How a partial window is driven. auto = fast (flicker-free) when the
+ band has no red ink, otherwise the normal waveform. slow = always the normal waveform.
+ fast = always the flicker-free B/W wave (needs a full frame pushed first, and a red-free
+ band - red is left as it is). Ignored when rows is empty.">
+              <option value="auto" selected>auto</option>
+              <option value="slow">slow</option>
+              <option value="fast">fast</option>
+            </select>
             <span id="editor-push-note" class="hint"></span>
           </div>
         </div>
