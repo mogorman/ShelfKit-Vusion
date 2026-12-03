@@ -5,6 +5,11 @@ This is a supporting module of shelfkit-server.py, and also a CLI on its own:
 
     python ShelfKit-Server/shelfkit/hubhost.py COM4 serve images/   # watch announcements, push new images
     python ShelfKit-Server/shelfkit/hubhost.py COM4 send 0100 pic.png  # push one image to tag 0100 now
+    python ShelfKit-Server/shelfkit/hubhost.py COM4 send 0100 pic.png --rows 64:32
+                                                          # only rows 64..95: a partial-window
+                                                          # update, the rest of the glass is
+                                                          # left as it is (WBEGIN, tag >= this
+                                                          # branch's firmware)
     python ShelfKit-Server/shelfkit/hubhost.py COM4 ping               # check the hub's command channel
     python ShelfKit-Server/shelfkit/hubhost.py --list
 
@@ -269,8 +274,10 @@ class Hub:
                 progress(i, len(msgs))
         return True
 
-    def send_image(self, addr, bw, red, progress=None):
-        msgs = list(image_messages(bw, red))
+    def send_image(self, addr, bw, red, progress=None, window=None):
+        """A full frame, or - with window=(y, h) - only that band of it, as a
+        partial-window update the tag drives through WBEGIN."""
+        msgs = list(image_messages(bw, red, window=window))
         for i, msg in enumerate(msgs):
             if not self.send_data(addr, msg):
                 print(f"  {addr:04x}: gave up at message {i + 1}/{len(msgs)}")
@@ -323,8 +330,16 @@ def cmd_stats(hub, args):
 def cmd_send(hub, args):
     addr = int(args.addr, 16)
     bw, red = planes_for(args.png, args.rotate, args.dither)
+    window = None
+    if args.rows:
+        try:
+            y, count = args.rows.split(":", 1)
+            window = (int(y), int(count))
+        except ValueError:
+            raise SystemExit("--rows is Y0:COUNT, e.g. 64:32 (portrait rows)")
     start = time.monotonic()
-    ok = hub.send_image(addr, bw, red, lambda i, n: print(f"  {i}/{n}", flush=True))
+    ok = hub.send_image(addr, bw, red, lambda i, n: print(f"  {i}/{n}", flush=True),
+                        window=window)
     print(("sent" if ok else "FAILED") + f" in {time.monotonic() - start:.1f} s")
     return 0 if ok else 1
 
@@ -373,6 +388,9 @@ def main():
         if name == "send":
             p.add_argument("addr", help="tag node id in hex, e.g. 0100")
             p.add_argument("png")
+            p.add_argument("--rows", metavar="Y0:COUNT",
+                           help="send only this band as a partial window (e.g. 64:32); "
+                                "rows count from the top of the driven portrait image")
         else:
             p.add_argument("folder")
         p.add_argument("--rotate", type=int, default=90, choices=[0, 90, 180, 270])
