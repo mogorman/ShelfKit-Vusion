@@ -77,6 +77,22 @@
 #define SM_IMG_CHUNK        28      /* SL_MAX_PAYLOAD - SM_IMG_HDR */
 
 /*
+ * Partial-window image (hub -> tag / hub -> hub panel): WBEGIN instead of
+ * BEGIN, then the same CHUNKs and END. The window is always full width,
+ * rows y0..y0+h-1, and BOTH planes follow as h*19 bytes each (red as 0xFF
+ * rows when nothing red changed): after the panel's rail cycle its SRAM is
+ * blank, so a window refresh always needs the window's red data too, or the
+ * red drive inside the window is undefined. END refreshes only the window
+ * (IL0373 PTL/PTIN/PTOUT), in a time roughly proportional to h.
+ *
+ *   WBEGIN : [1..2] y0 (LE), [3..4] h (LE) - full-width window
+ *   CHUNK  : [1] plane, [2..3] offset within the window's plane (LE)
+ *   END    : refreshes the window if both planes arrived complete
+ */
+#define SM_OP_IMG_WBEGIN    13
+#define SM_IMG_WBEGIN_HDR   5
+
+/*
  * Compressed planes (ECO chain coding, Documentation/ECO-ESL-ImageCompression.pdf;
  * encoder ShelfKit-Server/shelfkit/eco.py, decoder Vusion/src/eco_rx.c). Either
  * plane may come compressed instead of as CHUNKs; the order stays BW, then RED.

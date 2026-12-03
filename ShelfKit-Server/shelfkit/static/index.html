@@ -299,10 +299,13 @@
           </label>
           <div class="row">
             <button id="display-refresh" type="button">Redraw now</button>
+            <button id="display-bump" type="button">Partial +1</button>
             <span id="display-result" class="hint"></span>
           </div>
-          <p class="hint">Each redraw takes about 15 seconds, and the hub can't answer tags while it
-            runs. Keep the drop time above 600 seconds if any tag has a weak link.</p>
+          <p class="hint">A full redraw takes about 15 seconds and the hub can't answer tags
+            while it runs. <strong>Partial +1</strong> increments the counter line at the
+            bottom of the panel and redraws only the rows that changed. Keep the drop time
+            above 600 seconds if any tag has a weak link.</p>
           <div id="display-shown" class="shown-ids"></div>
         </section>
       </div>

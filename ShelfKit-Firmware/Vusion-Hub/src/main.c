@@ -245,7 +245,8 @@ static void batch_step(void)
 
 /* ── image for the hub's own panel ───────────────────────────────────────
  * D<msg...><chk:2>: msg is exactly the DATA payload a tag would receive over the air
- * (SM_OP_IMG_BEGIN / CHUNK / END, see shelfmsg.h), so img_rx.c is shared with the tag.
+ * (SM_OP_IMG_BEGIN / WBEGIN / CHUNK / END, see shelfmsg.h), so img_rx.c is shared with
+ * the tag. A WBEGIN carries a partial window and END then refreshes only that band.
  * Chunks may be larger than the radio's, up to IMG_SER_CHUNK bytes. "OK img" is
  * printed once the message has been handled - BEGIN resets the panel and END waits
  * for the refresh (~15 s), during which the host must stay silent. */

@@ -50,6 +50,8 @@ except ImportError:
 BAUD = 115200
 OP_BEGIN, OP_CHUNK, OP_END = 1, 2, 3
 OP_ZCHUNK, OP_ZEND = 11, 12  # an ECO-compressed plane (shelfmsg.h, shelfkit/eco.py)
+OP_WBEGIN = 13              # SM_OP_IMG_WBEGIN: partial-window BEGIN (y0, h), shelfmsg.h
+ROW_BYTES = 19              # one plane row: 152 columns / 8
 ECO_MAX = 2560              # SM_ECO_MAX: the tag's buffer for one compressed plane
 # After ZEND the tag decodes the plane into the panel (8 passes over the file) and
 # answers nothing meanwhile. The time grows with the file: estimated ~0.3 s for a
@@ -113,13 +115,31 @@ def build_line(cmd, addr, payload=b""):
     return f"{cmd}{(body + bytes([chk])).hex()}"
 
 
-def image_messages(bw, red, chunk=CHUNK, compress=True):
+def image_messages(bw, red, chunk=CHUNK, compress=True, window=None):
     """Yield the DATA payloads of one image transfer, BEGIN first, END last.
 
     With compress, each plane goes as ECO chain code (ZCHUNKs + ZEND) when that is
     smaller and fits the tag's buffer - a label is ~0.5-0.8 KB instead of 5.6 KB -
     and as plain CHUNKs otherwise (dithered photos). The hub's own panel (`D` lines)
-    does not decode ECO: it is fed with compress=False."""
+    does not decode ECO: it is fed with compress=False.
+
+    A window (y, h) sends WBEGIN plus only rows y..y+h-1 of BOTH planes (a plane
+    row is ROW_BYTES; the panel refreshes just that band - see shelfmsg.h). ECO
+    is not used for windows. bw and red stay the full planes; the slice is made
+    here, so the caller can keep them as the image of record.
+    """
+    if window is not None:
+        y, h = window
+        end = (y + h) * ROW_BYTES
+        if y < 0 or h < 1 or end > len(bw) or end > len(red):
+            raise ValueError(f"window rows {y}..{y + h - 1} do not fit the plane")
+        yield bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8])
+        for plane, data in ((PLANE_BW, bw), (PLANE_RED, red)):
+            data = bytes(data)[y * ROW_BYTES:end]
+            for off in range(0, len(data), chunk):
+                yield bytes([OP_CHUNK, plane, off & 0xFF, off >> 8]) + data[off:off + chunk]
+        yield bytes([OP_END])
+        return
     yield bytes([OP_BEGIN])
     for plane, data in ((PLANE_BW, bw), (PLANE_RED, red)):
         data = bytes(data)

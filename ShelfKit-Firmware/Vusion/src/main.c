@@ -407,9 +407,11 @@ static void on_rx(const struct sl_rx __xdata *rx)
         cooldown_left = SHELF_COOLDOWN_POLLS;
         arm_poll(SHELF_POLL_ACTIVE_S);
     }
-    /* image opcodes are below SM_OP_FW_BEGIN, plus the compressed-plane pair */
+    /* image opcodes are below SM_OP_FW_BEGIN, plus the compressed-plane pair
+     * and the partial-window BEGIN */
     if (rx->len && rx->payload[0] >= SM_OP_FW_BEGIN
-        && rx->payload[0] != SM_OP_IMG_ZCHUNK && rx->payload[0] != SM_OP_IMG_ZEND)
+        && rx->payload[0] != SM_OP_IMG_ZCHUNK && rx->payload[0] != SM_OP_IMG_ZEND
+        && rx->payload[0] != SM_OP_IMG_WBEGIN)
         (void)fw_rx_data(rx->payload, rx->len);
     else
         (void)img_rx_data(rx->payload, rx->len);

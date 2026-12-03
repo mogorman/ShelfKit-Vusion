@@ -32,6 +32,8 @@ static uint8_t __xdata active;
 static uint8_t __xdata plane;
 static uint16_t __xdata expect;        /* next offset in the current plane */
 static uint16_t __xdata last_rx;      /* low 16 bits of wtimer0: wraps after 102 s, the timeout is 10 s */
+static uint16_t __xdata win_y;         /* window transfer: its first row ... */
+static uint16_t __xdata win_h;         /* ... and height in rows; win_h 0 = full frame */
 
 static uint8_t __xdata dbg_chunks;
 static uint16_t __xdata zgot;          /* compressed bytes of this plane received in order */
@@ -51,6 +53,13 @@ static uint16_t __xdata r_t0;
 static uint16_t __xdata r_dt;
 static struct wtimer_desc __xdata refresh_timer;
 static uint32_t __xdata panel_ticks;    /* time spent in refresh waveforms, for the power estimate */
+
+/* Bytes one plane of the transfer in progress takes: the whole frame, or just
+ * the window rows of a WBEGIN transfer (full width, so win_h * 19 bytes). */
+static uint16_t plane_bytes(void)
+{
+    return win_h ? (uint16_t)win_h * (EPD_W / 8u) : EPD_PLANE_BYTES;
+}
 
 static void panel_off(void)
 {
@@ -101,6 +110,7 @@ static void on_begin(void)
     plane = SM_PLANE_BW;
     expect = 0;
     zgot = 0;
+    win_h = 0;
     active = 1;
     log_puts("img panel open\r\n");
 }
@@ -111,12 +121,45 @@ static uint8_t __xdata msg_len;
 static uint8_t __xdata n;
 static uint16_t __xdata off;
 
+/* A partial-window transfer: the same flow as BEGIN, but the panel is opened
+ * for rows win_y..win_y+win_h-1 and each plane takes win_h*19 bytes. Both
+ * planes still arrive (the red one as 0xFF rows when nothing red changed):
+ * the controller SRAM is blank after the rail cycle, so the window's red data
+ * must be written too. */
+static void on_wbegin(void)
+{
+    if (refreshing)
+        return;                 /* the panel is busy with the last image */
+    win_y = (uint16_t)msg[1] | ((uint16_t)msg[2] << 8);
+    win_h = (uint16_t)msg[3] | ((uint16_t)msg[4] << 8);
+    if (!win_h || win_y + win_h > EPD_H) {
+        log_puts("img wbegin bad\r\n");
+        return;
+    }
+    log_puts("img wbegin y=");
+    log_dec(win_y);
+    log_puts(" h=");
+    log_dec(win_h);
+    log_nl();
+    shelfhw_led_pulse(SHELFHW_LED_GREEN, SHELFHW_LED_PULSE_MS);
+    panel_power_on();
+    panel_up = 1;
+    spi_init();
+    dbg_chunks = 0;
+    epd_window_begin(win_y, win_h);
+    epd_stream_begin(0x10);
+    plane = SM_PLANE_BW;
+    expect = 0;
+    zgot = 0;
+    active = 1;
+}
+
 /* Move on to the red plane: only valid once the black/white one is complete */
 static uint8_t to_plane(void)
 {
     if (msg[1] == plane)
         return 1;
-    if (plane != SM_PLANE_BW || msg[1] != SM_PLANE_RED || expect != EPD_PLANE_BYTES)
+    if (plane != SM_PLANE_BW || msg[1] != SM_PLANE_RED || expect != plane_bytes())
         return 0;
     epd_stream_begin(0x13);
     plane = SM_PLANE_RED;
@@ -125,10 +168,11 @@ static uint8_t to_plane(void)
     return 1;
 }
 
-/* A piece of a compressed plane: collected in eco_buf, decoded at ZEND */
+/* A piece of a compressed plane: collected in eco_buf, decoded at ZEND.
+ * ECO always decodes a whole plane, so it is only valid for a full frame. */
 static void on_zchunk(void)
 {
-    if (!active || !to_plane() || expect)
+    if (!active || win_h || !to_plane() || expect)
         return;
     n = (uint8_t)(msg_len - SM_IMG_HDR);
     off = (uint16_t)msg[2] | ((uint16_t)msg[3] << 8);
@@ -141,7 +185,7 @@ static void on_zchunk(void)
 
 static void on_zend(void)
 {
-    if (!active || !to_plane() || expect)
+    if (!active || win_h || !to_plane() || expect)
         return;
     eco_len = (uint16_t)msg[2] | ((uint16_t)msg[3] << 8);
     if (eco_len != zgot) {
@@ -188,7 +232,7 @@ static void on_chunk(void)
         return;
 
     /* A repeat of an earlier chunk (lost ACK) or a gap: ignore, END will tell */
-    if (off != expect || expect + n > EPD_PLANE_BYTES)
+    if (off != expect || expect + n > plane_bytes())
         return;
 
     epd_stream_write(msg + SM_IMG_HDR, n);
@@ -211,8 +255,11 @@ static void refresh_done(uint8_t st)
     log_dec((uint16_t)(((uint16_t)(r_dt % SHELFHW_TICKS_PER_S)) * 10u / SHELFHW_TICKS_PER_S));
     log_puts("s\r\n");
     refreshing = 0;
-    if (st == EPD_BUSY_DONE)
+    if (st == EPD_BUSY_DONE) {
+        if (win_h)
+            epd_window_end();      /* PTOUT before the panel goes to sleep */
         panel_off();
+    }
 }
 
 static void refresh_cb(struct wtimer_desc __xdata *desc)
@@ -244,7 +291,7 @@ static void refresh_cb(struct wtimer_desc __xdata *desc)
 
 static void on_end(void)
 {
-    if (active && plane == SM_PLANE_RED && expect == EPD_PLANE_BYTES) {
+    if (active && plane == SM_PLANE_RED && expect == plane_bytes()) {
         log_puts("img refresh\r\n");
         r_t0 = (uint16_t)wtimer0_curtime();
         r_seen = 0;
@@ -275,6 +322,11 @@ uint8_t img_rx_data(const uint8_t __xdata *payload, uint8_t len)
     switch (payload[0]) {
     case SM_OP_IMG_BEGIN:
         on_begin();
+        break;
+    case SM_OP_IMG_WBEGIN:
+        if (len < SM_IMG_WBEGIN_HDR)
+            return 1;
+        on_wbegin();
         break;
     case SM_OP_IMG_CHUNK:
         if (len <= SM_IMG_HDR)

@@ -23,8 +23,8 @@
  *   byte index = (y * EPD_W + x) / 8, bit = 0x80 >> (x & 7)
  *
  * Sizes: 5624 bytes per plane. Both planes together (11.2 KB) exceed the
- * 8 KB XRAM, so stream the frame in two steps with epd_upload() (see
- * epd_display()); a static image can live in CODE (const) memory instead.
+ * 8 KB XRAM, so a frame is streamed with epd_stream_begin()/write() in
+ * pieces; nothing but the chunk in hand is ever in memory.
  */
 
 #ifndef EPD_DRIVER_H
@@ -42,11 +42,8 @@
 #define EPD_PLANE_BYTES  ((uint16_t)(((uint32_t)EPD_W * EPD_H + 7u) / 8u))
 
 /* ── API ──────────────────────────────────────────────────────────────── */
-/* Reset the panel, run the full IL0373 init sequence (OTP LUT), clear to
- * white. Requires spi_init() to have been called first. */
-void epd_init(void);
-
-/* Everything epd_init() does except the final clear-to-white refresh. */
+/* Reset the panel and run the full IL0373 init sequence (OTP LUT). Requires
+ * spi_init() to have been called first. */
 void epd_open(void);
 
 /* Stream a plane in pieces: epd_stream_begin(0x10 or 0x13) selects the plane,
@@ -56,21 +53,6 @@ void epd_stream_write(const uint8_t __xdata *data, uint8_t len);
 
 /* Put the panel into deep sleep (minimal power). */
 void epd_sleep(void);
-
-/* Fill the whole screen with constant plane values and refresh.
- * 0x00 = ink, 0xFF = white, so epd_clear(0xFF, 0xFF) = all white.
- * No framebuffer needed. */
-void epd_clear(uint8_t bw_byte, uint8_t red_byte);
-
-/* Send one data command (IL0373 0x10 = black/white plane, 0x13 = red
- * plane) followed by len image bytes. CS is handled internally. Use this
- * to stream a frame in two halves while reusing one buffer:
- *
- *   fill buf with black/white data;  epd_upload(0x10, buf, EPD_PLANE_BYTES);
- *   refill buf with red data;       epd_upload(0x13, buf, EPD_PLANE_BYTES);
- *   epd_refresh();
- */
-void epd_upload(uint8_t cmd, const uint8_t *plane, uint16_t len);
 
 /* ── BUSY result codes (see epd_cmd_wait in epd.c) ────────────────────── */
 /* Whatever a command that makes the panel busy reported. A refresh that does
@@ -91,9 +73,14 @@ uint8_t epd_refresh(void);
 void epd_refresh_begin(void);
 uint8_t epd_busy_active(void);
 
-/* Convenience: upload both planes and refresh. Both buffers must exist
- * at the same time - on this panel use epd_upload() twice instead. */
-void epd_display(const uint8_t *bw_plane, const uint8_t *red_plane);
+/* Partial-window update (IL0373 PTL/PTIN/PTOUT, full width only): open the
+ * panel, float the border, then declare the window rows y..y+h-1. The two
+ * planes then take h*19 bytes each through epd_stream_begin()/write() as in
+ * a full frame, and the caller finishes with epd_refresh() (or
+ * epd_refresh_begin() + the busy poll) followed by epd_window_end(). The
+ * glass outside the window keeps its image. */
+void epd_window_begin(uint16_t y, uint16_t h);
+void epd_window_end(void);
 
 /* ── Pixel helpers (operate on a plane buffer) ────────────────────────── */
 /* Opt-in: define EPD_PIXEL_HELPERS before including this header. Even when

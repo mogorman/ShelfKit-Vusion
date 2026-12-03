@@ -453,8 +453,10 @@ def main() -> int:
               store.settings()["hub_display"]["title"] == "Test hub", store.settings())
         check("a connected tag makes the panel draw", disp.tick() is True)
         msgs = hub.panel
-        check("BEGIN, 88 chunks of 128 B or less, END", len(msgs) == 90 and msgs[0] == b"\x01"
-              and msgs[-1] == b"\x03", len(msgs))
+        per = (5624 + hubhost.SER_CHUNK - 1) // hubhost.SER_CHUNK
+        check("a first draw is BEGIN, SER_CHUNK-sized chunks, END",
+              len(msgs) == 2 * per + 2 and msgs[0] == b"\x01" and msgs[-1] == b"\x03",
+              len(msgs))
         check("the panel lists tag 0100", "0100" in disp.info()["shown"], disp.info())
         check("no change, no redraw", disp.tick() is False)
         check("the hub was released afterwards", app.display_busy is False)
@@ -463,8 +465,28 @@ def main() -> int:
         time.sleep(1.1)
         before = len(hub.panel)
         check("a tag silent for 5 minutes leaves the panel", disp.tick() is True
-              and disp.info()["shown"] == [] and len(hub.panel) == before + 90, disp.info())
+              and disp.info()["shown"] == [] and len(hub.panel) > before
+              and hub.panel[before][0] in (hubhost.OP_BEGIN, hubhost.OP_WBEGIN), disp.info())
         check("an empty, unchanged panel is left alone", disp.tick() is False)
+
+        # ── the partial-refresh counter: a bump redraws only the changed rows ──
+        before = len(hub.panel)
+        had_result = disp.info()["last_result"]
+        got = post("/api/hub-display", {"bump": True})
+        check("the counter increments", got.get("counter") == 1, got)
+        end = time.time() + 20
+        while time.time() < end:
+            new = hub.panel[before:]
+            if (new and new[-1] == b"\x03"
+                    and disp.info()["last_result"] != had_result):
+                break
+            time.sleep(0.05)
+        new = hub.panel[before:]
+        info = disp.info()
+        check("a bump redraws the counter as a partial window",
+              bool(new) and new[0][0] == hubhost.OP_WBEGIN and new[-1] == b"\x03"
+              and 3 < len(new) < per and "rows" in (info["last_result"] or ""),
+              (len(new), info["last_result"]))
         check("the display API answers", get("/api/hub-display")["timeout_s"] == 300)
         post("/api/hub-display", {"enabled": False})
         check("the display API configures", get("/api/hub-display")["enabled"] is False)

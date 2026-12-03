@@ -146,14 +146,6 @@ void epd_open(void)
     epd_data(0x77);
 }
 
-void epd_init(void)
-{
-    epd_open();
-
-    /* Start with a clean white screen */
-    epd_clear(0xFF, 0xFF);
-}
-
 void epd_stream_begin(uint8_t cmd)
 {
     epd_cmd(cmd);
@@ -176,15 +168,6 @@ void epd_sleep(void)
     epd_data(0xA5);
 }
 
-void epd_upload(uint8_t cmd, const uint8_t *plane, uint16_t len)
-{
-    epd_cmd(cmd);
-    spi_select(SPI_DEV_EPD);
-    while (len--)
-        spi_transfer(*plane++);
-    spi_deselect(SPI_DEV_EPD);
-}
-
 uint8_t epd_refresh(void)
 {
     /* A BWR refresh takes ~15 s at room temperature and distinctly longer when
@@ -196,28 +179,31 @@ uint8_t epd_refresh(void)
     return epd_cmd_wait(0x12, 3000, 60000);     /* display refresh */
 }
 
-void epd_clear(uint8_t bw_byte, uint8_t red_byte)
+void epd_window_begin(uint16_t y, uint16_t h)
 {
-    uint16_t i;
+    epd_open();
+    /* Border floating while the window is driven, so the frame edge is left
+     * alone (the partial init of GxEPD2's IL0373 drivers does the same). */
+    epd_cmd(0x50);
+    epd_data(0xF7);
 
-    epd_cmd(0x10);                      /* black/white plane */
-    spi_select(SPI_DEV_EPD);
-    for (i = 0; i < EPD_PLANE_BYTES; i++)
-        spi_transfer(bw_byte);
-    spi_deselect(SPI_DEV_EPD);
-
-    epd_cmd(0x13);                      /* red plane */
-    spi_select(SPI_DEV_EPD);
-    for (i = 0; i < EPD_PLANE_BYTES; i++)
-        spi_transfer(red_byte);
-    spi_deselect(SPI_DEV_EPD);
-
-    (void)epd_refresh();
+    /* PTL partial window: full width (source banks 0..18), gate rows
+     * y..y+h-1, per the GDEW026Z39 spec. GxEPD2 sends PT_SCAN 0x01, but it
+     * keeps its controller powered, so its RAM outside the window holds a
+     * valid image; this board cuts the rail after every image and the RAM
+     * comes up blank, so only the window gates may be scanned. */
+    epd_cmd(0x90);
+    epd_data(0x00);                            /* HRST[7:3] = 0 */
+    epd_data((uint8_t)(EPD_W - 1) | 0x07);     /* HRED[7:3], bank-inclusive */
+    epd_data((uint8_t)(y >> 8));               /* VRST[8] */
+    epd_data((uint8_t)y);                      /* VRST[7:0] */
+    epd_data((uint8_t)((y + h - 1) >> 8));     /* VRED[8] */
+    epd_data((uint8_t)(y + h - 1));            /* VRED[7:0] */
+    epd_data(0x00);                            /* PT_SCAN: window gates only */
+    epd_cmd(0x91);                             /* PTIN partial in */
 }
 
-void epd_display(const uint8_t *bw_plane, const uint8_t *red_plane)
+void epd_window_end(void)
 {
-    epd_upload(0x10, bw_plane, EPD_PLANE_BYTES);
-    epd_upload(0x13, red_plane, EPD_PLANE_BYTES);
-    (void)epd_refresh();
+    epd_cmd(0x92);                             /* PTOUT partial out */
 }

@@ -21,7 +21,8 @@ long-lived poll connection per browser tab. The API is small and boring:
     POST /api/prefs            {"late_after_s": 330, ...}  page settings, validated and stored
     GET  /api/hub-display      the hub panel's tag list: config, ids on the glass, last result
     POST /api/hub-display      {"enabled": true, "timeout_s": 300, "min_interval_s": 60,
-                               "title": "...", "show_alias": true, "refresh": true}
+                               "title": "...", "show_alias": true, "refresh": true,
+                               "bump": true (counter += 1, partial-window redraw)}
     GET  /api/poll?c=a:1:12&e=0  new log lines per pane, new events, and the state
     GET  /api/files?dir=...    one folder's sub-directories and image files
     GET  /api/log              both logs merged, as plain text (copy/download)
@@ -284,7 +285,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"result": result, "state": self.app.state()})
             if parts == ["api", "hub-display"]:
                 # {"enabled": true, "timeout_s": 300, "min_interval_s": 60, "title": "...",
-                #  "show_alias": true, "refresh": true (redraw now)}
+                #  "show_alias": true, "refresh": true (redraw now),
+                #  "bump": true (counter += 1, redrawn as a partial window)}
+                if body.get("bump"):
+                    return self._json(self.app.hubdisp.bump())
                 self.app.hubdisp.configure(refresh=bool(body.get("refresh")), **{
                     k: v for k, v in body.items() if k != "refresh"})
                 return self._json(self.app.hubdisp.info())

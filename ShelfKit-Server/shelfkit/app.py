@@ -2001,12 +2001,14 @@ class App:
 
     RE_IMG_ANSWER = re.compile(r"^(OK img|ERR \w+)")
 
-    def show_on_hub(self, bw, red) -> tuple[bool, str]:
+    def show_on_hub(self, bw, red, window=None) -> tuple[bool, str]:
         """Draw two planes on the hub's own panel over the open hub port.
 
         The caller holds `display_busy`. A repeated chunk is harmless (the hub ignores
-        a chunk that is not the next one), BEGIN and END are sent once: BEGIN resets the
-        panel and END blocks the hub for the whole refresh.
+        a chunk that is not the next one), BEGIN/WBEGIN and END are sent once: they
+        reset the panel and END blocks the hub for the refresh. `window` is a
+        (y, h) band of the full planes to redraw alone (hubhost.image_messages
+        slices it); None draws the whole frame.
         """
         key = self.hub_key()
         pane = self.panes[key]
@@ -2016,7 +2018,8 @@ class App:
             return False, "the hub did not answer P"
         if not self.hub_capabilities(probe=True).get("show"):
             return False, "the hub firmware has no serial image command (banner lacks show=1)"
-        msgs = list(hubhost.image_messages(bw, red, hubhost.SER_CHUNK, compress=False))
+        msgs = list(hubhost.image_messages(bw, red, hubhost.SER_CHUNK, compress=False,
+                                           window=window))
         for i, msg in enumerate(msgs):
             edge = i == 0 or i == len(msgs) - 1
             timeout = (hubhost.SHOW_BEGIN_TIMEOUT_S if i == 0

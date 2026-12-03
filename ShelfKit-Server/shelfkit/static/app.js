@@ -201,6 +201,7 @@ const ui = {
   displayInterval: $("display-interval"),
   displayAlias: $("display-alias"),
   displayRefresh: $("display-refresh"),
+  displayBump: $("display-bump"),
   displayResult: $("display-result"),
   displayShown: $("display-shown"),
 
@@ -2455,6 +2456,7 @@ function renderHub() {
     ? "This hub's firmware can't draw on its panel. Flash vusion-hub-latest.hex to use this."
     : "");
   ui.displayRefresh.disabled = !display.enabled || blind;
+  ui.displayBump.disabled = !display.enabled || blind;
   setText(ui.displayResult, display.last_result ? `Last redraw: ${display.last_result}` : "");
 
   const shown = display.shown || [];
@@ -3157,6 +3159,14 @@ for (const input of [ui.displayEnabled, ui.displayAlias, ui.displayTitle, ui.dis
 ui.displayRefresh.addEventListener("click", async () => {
   await saveDisplay({ refresh: true });
   toast("The hub's panel redraws next");
+});
+ui.displayBump.addEventListener("click", async () => {
+  try {
+    await postJSON("/api/hub-display", { bump: true });
+    toast("Counter +1: the changed rows redraw as a partial window");
+  } catch (err) {
+    toast(`Couldn't bump the counter: ${err.message}`, "bad");
+  }
 });
 
 ui.settingsForm.addEventListener("submit", submitSettings);

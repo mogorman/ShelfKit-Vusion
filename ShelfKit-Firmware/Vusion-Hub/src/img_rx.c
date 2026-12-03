@@ -32,8 +32,17 @@ static uint8_t __xdata active;
 static uint8_t __xdata plane;
 static uint16_t __xdata expect;        /* next offset in the current plane */
 static uint16_t __xdata last_rx;      /* low 16 bits of wtimer0: wraps after 102 s, the timeout is 10 s */
+static uint16_t __xdata win_y;         /* window transfer: its first row ... */
+static uint16_t __xdata win_h;         /* ... and height in rows; win_h 0 = full frame */
 
 static uint8_t __xdata dbg_chunks;
+
+/* Bytes one plane of the transfer in progress takes: the whole frame, or just
+ * the window rows of a WBEGIN transfer (full width, so win_h * 19 bytes). */
+static uint16_t plane_bytes(void)
+{
+    return win_h ? (uint16_t)win_h * (EPD_W / 8u) : EPD_PLANE_BYTES;
+}
 
 static void abort_transfer(void)
 {
@@ -73,6 +82,7 @@ static void on_begin(void)
     epd_stream_begin(0x10);
     plane = SM_PLANE_BW;
     expect = 0;
+    win_h = 0;
     active = 1;
     log_puts("img panel open\r\n");
 }
@@ -82,6 +92,35 @@ static const uint8_t __xdata * __xdata msg;
 static uint8_t __xdata msg_len;
 static uint8_t __xdata n;
 static uint16_t __xdata off;
+
+/* A partial-window transfer: the same flow as BEGIN, but the panel is opened
+ * for rows win_y..win_y+win_h-1 and each plane takes win_h*19 bytes. Both
+ * planes still arrive (the red one as 0xFF rows when nothing red changed):
+ * the controller SRAM is blank after the rail cycle, so the window's red data
+ * must be written too. */
+static void on_wbegin(void)
+{
+    win_y = (uint16_t)msg[1] | ((uint16_t)msg[2] << 8);
+    win_h = (uint16_t)msg[3] | ((uint16_t)msg[4] << 8);
+    if (!win_h || win_y + win_h > EPD_H) {
+        log_puts("img wbegin bad\r\n");
+        return;
+    }
+    log_puts("img wbegin y=");
+    log_dec(win_y);
+    log_puts(" h=");
+    log_dec(win_h);
+    log_nl();
+    shelfhw_led_pulse(SHELFHW_LED_GREEN, SHELFHW_LED_PULSE_MS);
+    panel_power_on();
+    spi_init();
+    dbg_chunks = 0;
+    epd_window_begin(win_y, win_h);
+    epd_stream_begin(0x10);
+    plane = SM_PLANE_BW;
+    expect = 0;
+    active = 1;
+}
 
 static void on_chunk(void)
 {
@@ -104,7 +143,7 @@ static void on_chunk(void)
 
     if (msg[1] != plane) {
         /* Only the step from a complete black/white plane to the red one is valid */
-        if (plane != SM_PLANE_BW || msg[1] != SM_PLANE_RED || expect != EPD_PLANE_BYTES)
+        if (plane != SM_PLANE_BW || msg[1] != SM_PLANE_RED || expect != plane_bytes())
             return;
         epd_stream_begin(0x13);
         plane = SM_PLANE_RED;
@@ -112,7 +151,7 @@ static void on_chunk(void)
     }
 
     /* A repeat of an earlier chunk (lost ACK) or a gap: ignore, END will tell */
-    if (off != expect || expect + n > EPD_PLANE_BYTES)
+    if (off != expect || expect + n > plane_bytes())
         return;
 
     epd_stream_write(msg + SM_IMG_HDR, n);
@@ -124,7 +163,7 @@ static void on_end(void)
     uint8_t st;
     uint16_t t0, dt;
 
-    if (active && plane == SM_PLANE_RED && expect == EPD_PLANE_BYTES) {
+    if (active && plane == SM_PLANE_RED && expect == plane_bytes()) {
         log_puts("img refresh\r\n");
         t0 = (uint16_t)wtimer0_curtime();
         st = epd_refresh();
@@ -140,6 +179,8 @@ static void on_end(void)
          * rail (or sending POF) in the middle of a waveform leaves the old
          * image on the glass. A panel still busy is left to complete. */
         if (st == EPD_BUSY_DONE) {
+            if (win_h)
+                epd_window_end();      /* PTOUT before the panel goes to sleep */
             epd_sleep();
             /* The glass holds the image without power. Leaving the rail (PA5)
              * driven on costs current for nothing until the next image. */
@@ -165,6 +206,11 @@ uint8_t img_rx_data(const uint8_t __xdata *payload, uint8_t len)
     switch (payload[0]) {
     case SM_OP_IMG_BEGIN:
         on_begin();
+        break;
+    case SM_OP_IMG_WBEGIN:
+        if (len < SM_IMG_WBEGIN_HDR)
+            return 1;
+        on_wbegin();
         break;
     case SM_OP_IMG_CHUNK:
         if (len <= SM_IMG_HDR)

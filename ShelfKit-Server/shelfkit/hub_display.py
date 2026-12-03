@@ -3,8 +3,14 @@
 A tag counts as connected while its last POLL is younger than `timeout_s` (default five
 minutes); it drops off the list after that. The panel is redrawn only when the *set* of
 connected tags changes - never to update an age - and at most once per `min_interval_s`,
-because a refresh takes ~15 s, blanks the hub's radio side for that time (it cannot
-answer tag polls while the panel is being driven) and wears the panel.
+because a refresh blanks the hub's radio side for its duration (it cannot answer tag
+polls while the panel is being driven) and wears the panel.
+
+When the previous frame is known, only the rows that differ go out as a partial window
+(the hub's WBEGIN path, hubhost.image_messages): a redraw of a few rows takes a few
+seconds instead of ~15, and the glass outside the window is untouched. POST
+{"bump": true} to /api/hub-display increments a counter line above the timestamp -
+the bench test for exactly that path, since a click changes nothing else.
 
 Configuration (`App.hubdisp.configure()`, `GET/POST /api/hub-display`, or the
 `--hub-display*` options of shelfkit-server.py), persisted in the settings table:
@@ -38,6 +44,10 @@ DEFAULTS = {
 SETTING_KEY = "hub_display"
 TICK_S = 2.0
 MAX_ROWS = 12
+# A changed band taller than this is not worth a partial window: the transfer
+# and the refresh both scale with the band height, so past half the panel the
+# full frame (which also cleans any accumulated window edges) is the better call.
+PARTIAL_MAX_ROWS = 148
 
 
 def _clean(options: dict) -> dict:
@@ -60,7 +70,7 @@ def _clean(options: dict) -> dict:
 
 
 def render(ids: list[int], aliases: dict[int, str] | None = None, title: str = "ShelfKit hub",
-           show_alias: bool = True, when: datetime | None = None):
+           show_alias: bool = True, when: datetime | None = None, counter: int = 0):
     """The panel frame as a 152x296 RGB image."""
     from PIL import Image, ImageDraw
 
@@ -93,6 +103,9 @@ def render(ids: list[int], aliases: dict[int, str] | None = None, title: str = "
         d.text((10, y), f"+{len(ids) - len(shown)} more", font=small, fill=RED)
     stamp = (when or datetime.now()).strftime("%Y-%m-%d %H:%M")
     d.text((WIDTH // 2, HEIGHT - 14), stamp, font=_font(10), fill=BLACK, anchor="mm")
+    if counter:
+        d.text((WIDTH // 2, HEIGHT - 36), f"partial #{counter}",
+               font=_font(16), fill=RED, anchor="mm")
     return image
 
 
@@ -107,6 +120,9 @@ class HubDisplay:
         if options:
             self.configure(**options)
         self.shown: list[int] | None = None     # ids on the glass; None = never drawn
+        self.prev_bw: bytearray | None = None  # the full planes of the frame on the glass;
+        self.prev_red: bytearray | None = None  # None until a push has succeeded
+        self.counter = 0                       # the on-panel partial-refresh counter (bump())
         self.last_push = 0.0
         self.last_result: str | None = None
         self.last_at: float | None = None
@@ -128,9 +144,23 @@ class HubDisplay:
     def info(self) -> dict:
         with self._lock:
             return {**self.config,
+                    "counter": self.counter,
                     "shown": None if self.shown is None else [f"{a:04X}" for a in self.shown],
                     "last_result": self.last_result,
                     "last_at": self.last_at}
+
+    def bump(self) -> dict:
+        """Increment the on-panel counter; the next tick redraws it as a window.
+
+        The counter line is the only thing a click changes, so the redraw goes
+        out as a partial window - this is the bench test for the hub's WBEGIN
+        path. A click redraws immediately, once around min_interval_s.
+        """
+        with self._lock:
+            self.counter += 1
+            self._force = True
+            self.last_push = 0.0
+        return self.info()
 
     # ── the loop ──────────────────────────────────────────────────────────
     def start(self) -> None:
@@ -153,6 +183,29 @@ class HubDisplay:
         timeout = self.config["timeout_s"]
         with self.app.lock:
             return sorted(a for a, seen in self.app.tag_seen.items() if now - seen <= timeout)
+
+    def _window(self, bw, red) -> tuple[int, int] | None:
+        """The rows that differ from the glass, as a (y, h) window; None = full frame.
+
+        Valid only while nothing but this class has drawn to the hub panel since
+        the last successful push (the hubhost CLI `show`, for one, invalidates
+        it). Both planes are compared: the window always carries the red rows
+        too, so a red change is no reason to avoid it.
+        """
+        prev_bw, prev_red = self.prev_bw, self.prev_red
+        if prev_bw is None or len(bw) != len(prev_bw) or len(red) != len(prev_red):
+            return None
+        row = hubhost.ROW_BYTES
+        first = last = None
+        for y in range(len(bw) // row):
+            o = y * row
+            if bw[o:o + row] != prev_bw[o:o + row] or red[o:o + row] != prev_red[o:o + row]:
+                if first is None:
+                    first = y
+                last = y
+        if first is None or last - first + 1 > PARTIAL_MAX_ROWS:
+            return None
+        return first, last - first + 1
 
     def _result(self, text: str) -> None:
         with self._lock:
@@ -180,11 +233,13 @@ class HubDisplay:
         try:
             with app.lock:
                 aliases = {a: (m.get("alias") or "") for a, m in app.tag_meta.items()}
-            frame = render(ids, aliases, config["title"], config["show_alias"])
+            frame = render(ids, aliases, config["title"], config["show_alias"],
+                           counter=self.counter)
             from . import png2epd
             bw, red = png2epd.to_planes(frame.convert("RGBA"), False)
+            window = self._window(bw, red)
             self.last_push = time.time()
-            ok, why = app.show_on_hub(bw, red)
+            ok, why = app.show_on_hub(bw, red, window)
         finally:
             with app.lock:
                 app.display_busy = False
@@ -193,6 +248,12 @@ class HubDisplay:
             self._force = False
             if ok:
                 self.shown = ids
-        self._result(f"drawn {len(ids)} tag(s)" if ok else f"not drawn: {why}")
+                self.prev_bw, self.prev_red = bw, red
+        if ok:
+            band = ("full frame" if window is None
+                    else f"rows {window[0]}..{window[0] + window[1] - 1}")
+            self._result(f"drawn {len(ids)} tag(s), {band}")
+        else:
+            self._result(f"not drawn: {why}")
         app.note(app.hub_key(), f"# hub display: {self.last_result}")
         return ok
