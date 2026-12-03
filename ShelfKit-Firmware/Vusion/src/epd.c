@@ -229,7 +229,11 @@ static const uint8_t __code fast_init[] = {
     0x00, 2, 0x3F, 0x0D,                     /* PSR: LUTs from register, B/W mode */
     0x30, 1, 0x3A,                           /* PLL: 100 Hz */
     0x82, 1, 0x12,                           /* VCM_DC: -1.0 V */
-    0x50, 1, 0xF7,                           /* border floating, as in any window */
+    /* CDI for B/W mode: VBD 00 floats the border HERE (B/W mode encodes the
+     * border differently than BWR mode, where 0xF7 floats it) and DDX[0]=1
+     * is the polarity our 0=ink convention needs. With 0xF7's DDX[0]=0 every
+     * changed pixel drove backwards and nothing moved - seen on hardware. */
+    0x50, 1, 0x17,
     0xFF
 };
 
