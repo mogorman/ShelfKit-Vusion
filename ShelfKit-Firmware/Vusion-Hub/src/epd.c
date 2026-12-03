@@ -179,14 +179,9 @@ uint8_t epd_refresh(void)
     return epd_cmd_wait(0x12, 3000, 60000);     /* display refresh */
 }
 
-void epd_window_begin(uint16_t y, uint16_t h)
+/* PTL partial window + PTIN, shared by the OTP and the fast window paths. */
+static void window_ptl(uint16_t y, uint16_t h)
 {
-    epd_open();
-    /* Border floating while the window is driven, so the frame edge is left
-     * alone (the partial init of GxEPD2's IL0373 drivers does the same). */
-    epd_cmd(0x50);
-    epd_data(0xF7);
-
     /* PTL partial window: full width (source banks 0..18), gate rows
      * y..y+h-1, per the GDEW026Z39 spec. GxEPD2 sends PT_SCAN 0x01, but it
      * keeps its controller powered, so its RAM outside the window holds a
@@ -201,6 +196,81 @@ void epd_window_begin(uint16_t y, uint16_t h)
     epd_data((uint8_t)(y + h - 1));            /* VRED[7:0] */
     epd_data(0x00);                            /* PT_SCAN: window gates only */
     epd_cmd(0x91);                             /* PTIN partial in */
+}
+
+void epd_window_begin(uint16_t y, uint16_t h)
+{
+    epd_open();
+    /* Border floating while the window is driven, so the frame edge is left
+     * alone (the partial init of GxEPD2's IL0373 drivers does the same). */
+    epd_cmd(0x50);
+    epd_data(0xF7);
+    window_ptl(y, h);
+}
+
+/* ── fast B/W window: register LUTs, no flashing ───────────────────────────
+ *
+ * Good Display's fast-partial LUTs for the IL0373 2.9" (GxEPD2_290_T5,
+ * "partial screen update LUT"): one 6-byte group per LUT, the rest zeros to
+ * the 44/42-byte size. REG_EN+BWR in the PSR switch the controller to B/W
+ * mode with LUTs from register, so the two planes become OLD and NEW B/W
+ * rows and red is not driven at all; at the 100 Hz PLL the 0x20+0x01 frame
+ * counts make the drive well under a second. VCOM stays at DC in every
+ * group: swinging the common electrode would fade the whole front ITO
+ * plane, not just the window. Voltages follow the GDEW026Z39 spec's own
+ * register-LUT reference (§4.2-1); the border stays floating as in every
+ * window on this board. The bench knobs are the five groups below
+ * (levels / frames / repeat) - tune here, not in the upload code. */
+static const uint8_t __code lut_fast[5][6] = {
+    {0x00, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x20 VCOM: DC only */
+    {0x00, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x21 W2W: leave alone */
+    {0x80, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x22 B2W: VGL pull */
+    {0x40, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x23 W2B: VGH pull */
+    {0x00, 0x20, 0x01, 0x00, 0x00, 0x01},  /* 0x24 B2B: leave alone */
+};
+
+/* command, byte count, data...: the register-LUT reference settings, played
+ * by epd_fast_begin() before the LUTs go up */
+static const uint8_t __code fast_init[] = {
+    0x01, 5, 0x03, 0x00, 0x2B, 0x2B, 0x09,   /* PWR: internal sources (spec §4.2-1) */
+    0x00, 2, 0x3F, 0x0D,                     /* PSR: LUTs from register, B/W mode */
+    0x30, 1, 0x3A,                           /* PLL: 100 Hz */
+    0x82, 1, 0x12,                           /* VCM_DC: -1.0 V */
+    0x50, 1, 0xF7,                           /* border floating, as in any window */
+    0xFF
+};
+
+static void lut_upload(uint8_t cmd, const uint8_t __code *grp)
+{
+    uint8_t i;
+
+    epd_cmd(cmd);
+    for (i = 0; i < 6; i++)
+        epd_data(grp[i]);
+    i = (cmd == 0x20) ? 38 : 36;             /* pad to the 44/42-byte LUT size */
+    while (i--)
+        epd_data(0x00);
+}
+
+void epd_fast_begin(uint16_t y, uint16_t h)
+{
+    const uint8_t __code *p = fast_init;
+
+    epd_open();
+    while (*p != 0xFF) {
+        uint8_t n = p[1];
+
+        epd_cmd(p[0]);
+        p += 2;
+        while (n--)
+            epd_data(*p++);
+    }
+    lut_upload(0x20, lut_fast[0]);
+    lut_upload(0x21, lut_fast[1]);
+    lut_upload(0x22, lut_fast[2]);
+    lut_upload(0x23, lut_fast[3]);
+    lut_upload(0x24, lut_fast[4]);
+    window_ptl(y, h);
 }
 
 void epd_window_end(void)

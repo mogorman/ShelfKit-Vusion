@@ -211,7 +211,8 @@
             <input id="editor-rows" type="text" size="8" inputmode="numeric" autocomplete="off"
                    spellcheck="false" placeholder="rows y:h"
                    title="Partial window: send only these rows of the image (e.g. 64:32 for
-rows 64..95), the rest of the glass is left as it is. Empty = the whole frame.">
+rows 64..95), the rest of the glass is left as it is. A band with no red ink is driven
+fast and flicker-free. Empty = the whole frame.">
             <span id="editor-push-note" class="hint"></span>
           </div>
         </div>
@@ -308,8 +309,9 @@ rows 64..95), the rest of the glass is left as it is. Empty = the whole frame.">
           </div>
           <p class="hint">A full redraw takes about 15 seconds and the hub can't answer tags
             while it runs. <strong>Partial +1</strong> increments the counter line at the
-            bottom of the panel and redraws only the rows that changed. Keep the drop time
-            above 600 seconds if any tag has a weak link.</p>
+            bottom of the panel and redraws only those rows, with the fast flicker-free
+            B/W waveform. Keep the drop time above 600 seconds if any tag has a weak
+            link.</p>
           <div id="display-shown" class="shown-ids"></div>
         </section>
       </div>

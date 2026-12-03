@@ -377,22 +377,29 @@ def main() -> int:
         check("a rows push queues", result.get("ok") is True, result)
         check("the rows push is delivered", wait_job(result["queued"]))
         wframes = PORTS["SMOKE1"].frames[before:]
+        # the band drives fast (old/new B/W rows, no red) exactly when its red
+        # slice is blank - the server must have decided the same
+        expect_fast = bytes(img.red)[64 * 19:96 * 19] == b"\xff" * (32 * 19)
         check("the rows push opens a window",
               wframes[0][0] == hubhost.OP_WBEGIN
               and (wframes[0][1] | (wframes[0][2] << 8)) == 64
-              and (wframes[0][3] | (wframes[0][4] << 8)) == 32, wframes[0])
+              and (wframes[0][3] | (wframes[0][4] << 8)) == 32
+              and (len(wframes[0]) == 6) == expect_fast
+              and (not expect_fast or wframes[0][5] == hubhost.WB_FAST), wframes[0])
         band = bytearray()
         plane = 0
+        want0 = bytes(img.bw)[64 * 19:96 * 19]         # old rows when fast, else B/W
+        want1 = want0 if expect_fast else bytes(img.red)[64 * 19:96 * 19]
         for frame in wframes[1:]:
             if frame[0] != hubhost.OP_CHUNK:
                 break
             if frame[1] != plane:
-                check("the BW band is the image's rows 64..95",
-                      bytes(band) == bytes(img.bw)[64 * 19:96 * 19], len(band))
+                check("the window's first plane is the right rows 64..95",
+                      bytes(band) == want0, len(band))
                 plane, band = 1, bytearray()
             band += frame[4:]
-        check("the red band matches too",
-              plane == 1 and bytes(band) == bytes(img.red)[64 * 19:96 * 19], len(band))
+        check("the window's second plane matches too",
+              plane == 1 and bytes(band) == want1, len(band))
         check("the rows push is far smaller than a full one",
               3 < len(wframes) < RAW_IMAGE_FRAMES // 4, len(wframes))
         bad = post("/api/send", {"addr": 0x0100, "rows": "290:20"})["result"]
@@ -517,9 +524,10 @@ def main() -> int:
             time.sleep(0.05)
         new = hub.panel[before:]
         info = disp.info()
-        check("a bump redraws the counter as a partial window",
+        check("a bump redraws the counter as a fast partial window",
               bool(new) and new[0][0] == hubhost.OP_WBEGIN and new[-1] == b"\x03"
-              and 3 < len(new) < per and "rows" in (info["last_result"] or ""),
+              and len(new[0]) == 6 and new[0][5] == hubhost.WB_FAST
+              and 3 < len(new) < per and "fast" in (info["last_result"] or ""),
               (len(new), info["last_result"]))
         check("the display API answers", get("/api/hub-display")["timeout_s"] == 300)
         post("/api/hub-display", {"enabled": False})

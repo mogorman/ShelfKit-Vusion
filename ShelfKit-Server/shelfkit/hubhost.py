@@ -56,6 +56,7 @@ BAUD = 115200
 OP_BEGIN, OP_CHUNK, OP_END = 1, 2, 3
 OP_ZCHUNK, OP_ZEND = 11, 12  # an ECO-compressed plane (shelfmsg.h, shelfkit/eco.py)
 OP_WBEGIN = 13              # SM_OP_IMG_WBEGIN: partial-window BEGIN (y0, h), shelfmsg.h
+WB_FAST = 0x01               # SM_WB_FAST: B/W register LUTs; planes become old/new B/W rows
 ROW_BYTES = 19              # one plane row: 152 columns / 8
 ECO_MAX = 2560              # SM_ECO_MAX: the tag's buffer for one compressed plane
 # After ZEND the tag decodes the plane into the panel (8 passes over the file) and
@@ -120,7 +121,7 @@ def build_line(cmd, addr, payload=b""):
     return f"{cmd}{(body + bytes([chk])).hex()}"
 
 
-def image_messages(bw, red, chunk=CHUNK, compress=True, window=None):
+def image_messages(bw, red, chunk=CHUNK, compress=True, window=None, fast=False, old_bw=None):
     """Yield the DATA payloads of one image transfer, BEGIN first, END last.
 
     With compress, each plane goes as ECO chain code (ZCHUNKs + ZEND) when that is
@@ -132,14 +133,27 @@ def image_messages(bw, red, chunk=CHUNK, compress=True, window=None):
     row is ROW_BYTES; the panel refreshes just that band - see shelfmsg.h). ECO
     is not used for windows. bw and red stay the full planes; the slice is made
     here, so the caller can keep them as the image of record.
+
+    With fast=True the panel drives the band with the B/W register LUTs: no
+    flashing, ~0.5 s, red is not touched. The two planes then carry the OLD
+    and NEW B/W rows of the band (red is ignored), so old_bw must be the
+    previous full B/W plane - send fast only when the band holds no red ink.
     """
     if window is not None:
         y, h = window
         end = (y + h) * ROW_BYTES
         if y < 0 or h < 1 or end > len(bw) or end > len(red):
             raise ValueError(f"window rows {y}..{y + h - 1} do not fit the plane")
-        yield bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8])
-        for plane, data in ((PLANE_BW, bw), (PLANE_RED, red)):
+        if fast:
+            if old_bw is None or len(old_bw) < end:
+                raise ValueError("a fast window needs the previous B/W plane (old_bw)")
+            head = bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8, WB_FAST])
+            planes = ((PLANE_BW, old_bw), (PLANE_RED, bw))    # 0x10 = old, 0x13 = new
+        else:
+            head = bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8])
+            planes = ((PLANE_BW, bw), (PLANE_RED, red))
+        yield head
+        for plane, data in planes:
             data = bytes(data)[y * ROW_BYTES:end]
             for off in range(0, len(data), chunk):
                 yield bytes([OP_CHUNK, plane, off & 0xFF, off >> 8]) + data[off:off + chunk]

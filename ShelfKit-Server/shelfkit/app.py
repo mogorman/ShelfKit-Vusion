@@ -247,6 +247,11 @@ class App:
         self._restore()
         self.hubdisp = HubDisplay(self, display_opts)
         self.hubdisp.start()
+        # The B/W plane each pushed tag had last (the "old" side of its next
+        # fast window), remembered at staging time. A push that never delivers
+        # leaves it stale - the next full push repairs it. Capped because a
+        # plane pair is 11 KB.
+        self.tag_prev: dict[int, tuple[bytes, bytes]] = {}
         if auto_open:
             for key in self.keys:
                 if key == self.tag_key() and not self.prefs["show_tag_port"]:
@@ -1930,7 +1935,7 @@ class App:
     # moment would usually be lost. Everything outbound is therefore queued and
     # delivered when its tag next announces itself.
 
-    def _stage(self, path, fit, dither, rows=None):
+    def _stage(self, path, fit, dither, rows=None, old_bw=None):
         """Render an image into DATA frames now, so the transfer can start the
         instant a tag polls.
 
@@ -1941,20 +1946,26 @@ class App:
         than a minute later.
 
         rows ("Y0:COUNT") stages a partial window instead: only that band of the
-        planes, pushed through the tag's WBEGIN path. image_messages() validates
-        the band against the plane size.
+        planes, through the tag's WBEGIN path - and with the fast B/W LUTs when
+        the band holds no red ink, in which case old_bw supplies the OLD rows the
+        drive compares against. image_messages() validates the band size.
         """
         from . import preview
 
         rendered = preview.render(Path(path), fit, dither)
         window = None
+        fast = False
         if rows:
             try:
                 y, count = rows.split(":", 1)
                 window = (int(y), int(count))
             except ValueError:
                 raise ValueError("rows is Y0:COUNT, e.g. 64:32")
-        return list(hubhost.image_messages(rendered.bw, rendered.red, window=window)), rendered
+            band = bytes(rendered.red)[window[0] * 19:(window[0] + window[1]) * 19]
+            fast = band == b"\xff" * (window[1] * 19) and old_bw is not None
+        frames = list(hubhost.image_messages(rendered.bw, rendered.red,
+                                             window=window, fast=fast, old_bw=old_bw))
+        return frames, rendered, window, fast
 
     def enqueue(self, kind: str, addr: int, label: str, **params) -> dict:
         with self.lock:
@@ -1979,17 +1990,33 @@ class App:
                     else:
                         fit = params.get("fit") or self.fit
                         dither = params.get("dither") or self.dither
-                    frames, rendered = self._stage(
-                        params.get("path"), fit, dither,
-                        params.get("rows") if kind == "image" else None)
+                    rows = params.get("rows") if kind == "image" else None
+                    prev = self.tag_prev.get(addr)
+                    frames, rendered, window, fast = self._stage(
+                        params.get("path"), fit, dither, rows,
+                        prev[0] if rows else None)
                     params["staged"] = (frames, rendered.key)
                     params["staged_note"] = (
                         f"{rendered.source[0]}x{rendered.source[1]}"
                         f"{f', rotation {rendered.angle} deg' if rendered.angle else ''}"
                         f" -> {rendered.fitted[0]}x{rendered.fitted[1]}, {fit}, {dither}"
                     )
-                    if kind == "image" and params.get("rows"):
-                        params["staged_note"] += f", rows {params['rows']}"
+                    if rows:
+                        params["staged_note"] += f", rows {rows}" + (", fast" if fast else "")
+                    # the tag's last pushed planes: the OLD rows its next fast
+                    # window drives against. A push that never delivers leaves
+                    # them stale; the next full push repairs. Capped: 11 KB a tag.
+                    if kind in ("image", "service"):
+                        if window is None:
+                            self.tag_prev[addr] = (bytes(rendered.bw), bytes(rendered.red))
+                        elif prev is not None:
+                            y, count = window
+                            o, e = y * 19, (y + count) * 19
+                            self.tag_prev[addr] = (
+                                prev[0][:o] + bytes(rendered.bw)[o:e] + prev[0][e:],
+                                prev[1][:o] + bytes(rendered.red)[o:e] + prev[1][e:])
+                        while len(self.tag_prev) > 16:
+                            self.tag_prev.pop(next(iter(self.tag_prev)))
                 except Exception as exc:  # noqa: BLE001 - report at click time
                     return {"ok": False, "error": f"cannot prepare the image: {exc}"}
             source = params.get("source")
@@ -2016,14 +2043,15 @@ class App:
 
     RE_IMG_ANSWER = re.compile(r"^(OK img|ERR \w+)")
 
-    def show_on_hub(self, bw, red, window=None) -> tuple[bool, str]:
+    def show_on_hub(self, bw, red, window=None, fast=False, old_bw=None) -> tuple[bool, str]:
         """Draw two planes on the hub's own panel over the open hub port.
 
         The caller holds `display_busy`. A repeated chunk is harmless (the hub ignores
         a chunk that is not the next one), BEGIN/WBEGIN and END are sent once: they
         reset the panel and END blocks the hub for the refresh. `window` is a
         (y, h) band of the full planes to redraw alone (hubhost.image_messages
-        slices it); None draws the whole frame.
+        slices it); None draws the whole frame. With `fast` (and old_bw, the
+        previous B/W plane) the band is driven with the B/W register LUTs.
         """
         key = self.hub_key()
         pane = self.panes[key]
@@ -2034,7 +2062,7 @@ class App:
         if not self.hub_capabilities(probe=True).get("show"):
             return False, "the hub firmware has no serial image command (banner lacks show=1)"
         msgs = list(hubhost.image_messages(bw, red, hubhost.SER_CHUNK, compress=False,
-                                           window=window))
+                                           window=window, fast=fast, old_bw=old_bw))
         for i, msg in enumerate(msgs):
             edge = i == 0 or i == len(msgs) - 1
             timeout = (hubhost.SHOW_BEGIN_TIMEOUT_S if i == 0
@@ -2446,6 +2474,9 @@ class App:
             with self.lock:
                 if ok:
                     self.tag_push[addr] = (path.name, time.time(), render_key)
+                    if rendered is not None:
+                        # the OLD rows of this tag's next fast window
+                        self.tag_prev[addr] = (bytes(rendered.bw), bytes(rendered.red))
                 self.transfer_result = ok
                 self.sending = False
                 self.send_to = None

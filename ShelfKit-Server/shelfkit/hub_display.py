@@ -104,8 +104,10 @@ def render(ids: list[int], aliases: dict[int, str] | None = None, title: str = "
     stamp = (when or datetime.now()).strftime("%Y-%m-%d %H:%M")
     d.text((WIDTH // 2, HEIGHT - 14), stamp, font=_font(10), fill=BLACK, anchor="mm")
     if counter:
+        # black on purpose: the band carries no red, so a bump redraws with
+        # the fast B/W LUTs instead of the full-colour waveform
         d.text((WIDTH // 2, HEIGHT - 36), f"partial #{counter}",
-               font=_font(16), fill=RED, anchor="mm")
+               font=_font(16), fill=BLACK, anchor="mm")
     return image
 
 
@@ -238,8 +240,13 @@ class HubDisplay:
             from . import png2epd
             bw, red = png2epd.to_planes(frame.convert("RGBA"), False)
             window = self._window(bw, red)
+            fast = False
+            if window is not None:
+                y0, h0 = window
+                row = hubhost.ROW_BYTES
+                fast = red[y0 * row:(y0 + h0) * row] == b"\xff" * (h0 * row)
             self.last_push = time.time()
-            ok, why = app.show_on_hub(bw, red, window)
+            ok, why = app.show_on_hub(bw, red, window, fast=fast, old_bw=self.prev_bw)
         finally:
             with app.lock:
                 app.display_busy = False
@@ -251,7 +258,8 @@ class HubDisplay:
                 self.prev_bw, self.prev_red = bw, red
         if ok:
             band = ("full frame" if window is None
-                    else f"rows {window[0]}..{window[0] + window[1] - 1}")
+                    else f"rows {window[0]}..{window[0] + window[1] - 1}"
+                          + (" fast" if fast else ""))
             self._result(f"drawn {len(ids)} tag(s), {band}")
         else:
             self._result(f"not drawn: {why}")

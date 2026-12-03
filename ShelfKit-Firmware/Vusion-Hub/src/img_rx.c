@@ -34,8 +34,8 @@ static uint16_t __xdata expect;        /* next offset in the current plane */
 static uint16_t __xdata last_rx;      /* low 16 bits of wtimer0: wraps after 102 s, the timeout is 10 s */
 static uint16_t __xdata win_y;         /* window transfer: its first row ... */
 static uint16_t __xdata win_h;         /* ... and height in rows; win_h 0 = full frame */
+static uint8_t __xdata win_fast;       /* SM_WB_FAST: B/W register LUTs, planes are old/new */
 
-static uint8_t __xdata dbg_chunks;
 
 /* Bytes one plane of the transfer in progress takes: the whole frame, or just
  * the window rows of a WBEGIN transfer (full width, so win_h * 19 bytes). */
@@ -77,7 +77,6 @@ static void on_begin(void)
     shelfhw_led_pulse(SHELFHW_LED_GREEN, SHELFHW_LED_PULSE_MS);
     panel_power_on();
     spi_init();
-    dbg_chunks = 0;
     epd_open();
     epd_stream_begin(0x10);
     plane = SM_PLANE_BW;
@@ -102,6 +101,7 @@ static void on_wbegin(void)
 {
     win_y = (uint16_t)msg[1] | ((uint16_t)msg[2] << 8);
     win_h = (uint16_t)msg[3] | ((uint16_t)msg[4] << 8);
+    win_fast = (msg_len >= SM_IMG_WBEGIN_HDR + 1) && (msg[5] & SM_WB_FAST);
     if (!win_h || win_y + win_h > EPD_H) {
         log_puts("img wbegin bad\r\n");
         return;
@@ -110,12 +110,16 @@ static void on_wbegin(void)
     log_dec(win_y);
     log_puts(" h=");
     log_dec(win_h);
+    if (win_fast)
+        log_puts(" fast");
     log_nl();
     shelfhw_led_pulse(SHELFHW_LED_GREEN, SHELFHW_LED_PULSE_MS);
     panel_power_on();
     spi_init();
-    dbg_chunks = 0;
-    epd_window_begin(win_y, win_h);
+    if (win_fast)
+        epd_fast_begin(win_y, win_h);
+    else
+        epd_window_begin(win_y, win_h);
     epd_stream_begin(0x10);
     plane = SM_PLANE_BW;
     expect = 0;
@@ -126,18 +130,6 @@ static void on_chunk(void)
 {
     n = (uint8_t)(msg_len - SM_IMG_HDR);
     off = (uint16_t)msg[2] | ((uint16_t)msg[3] << 8);
-    if (dbg_chunks < 3) {
-        dbg_chunks++;
-        log_puts("chunk plane=");
-        log_dec(msg[1]);
-        log_puts(" off=");
-        log_dec(off);
-        log_puts(" n=");
-        log_dec(n);
-        log_puts(" active=");
-        log_dec(active);
-        log_nl();
-    }
     if (!active || n == 0)
         return;
 

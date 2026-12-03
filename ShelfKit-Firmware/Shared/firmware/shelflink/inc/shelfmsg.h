@@ -88,9 +88,17 @@
  *   WBEGIN : [1..2] y0 (LE), [3..4] h (LE) - full-width window
  *   CHUNK  : [1] plane, [2..3] offset within the window's plane (LE)
  *   END    : refreshes the window if both planes arrived complete
+ *
+ * A sixth byte is optional and older firmware ignores it:
+ *   [5]    SM_WB_FAST: drive the window with the fast B/W register LUTs
+ *          instead of the OTP waveform - no flashing, ~0.5 s. Red is not
+ *          driven at all, and the two planes change meaning: plane 0 is
+ *          the OLD B/W rows of the window, plane 1 the NEW. Only send it
+ *          when the window holds no red ink (the server checks).
  */
 #define SM_OP_IMG_WBEGIN    13
 #define SM_IMG_WBEGIN_HDR   5
+#define SM_WB_FAST          0x01
 
 /*
  * Compressed planes (ECO chain coding, Documentation/ECO-ESL-ImageCompression.pdf;

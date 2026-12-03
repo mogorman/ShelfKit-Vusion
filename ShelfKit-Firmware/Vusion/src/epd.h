@@ -80,6 +80,12 @@ uint8_t epd_busy_active(void);
  * epd_refresh_begin() + the busy poll) followed by epd_window_end(). The
  * glass outside the window keeps its image. */
 void epd_window_begin(uint16_t y, uint16_t h);
+
+/* The same window, driven with the fast B/W register LUTs instead of the
+ * OTP waveform: no flashing, well under a second, red is not driven at
+ * all. The two planes change meaning - plane 0x10 is the OLD B/W rows of
+ * the window, plane 0x13 the NEW - so unchanged pixels are left alone. */
+void epd_fast_begin(uint16_t y, uint16_t h);
 void epd_window_end(void);
 
 /* ── Pixel helpers (operate on a plane buffer) ────────────────────────── */
