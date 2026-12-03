@@ -32,15 +32,12 @@
 #endif
 
 #if SHELF_DISPLAY_TEST
-/* Display test firmware: blank the panel to pure white, park it, and idle.
- * Nothing else runs - no radio, no polling, no NFC - so the glass is the only
- * thing this build does. E-paper holds the white image with the rail cut.
- *
- * The refresh is fired with epd_refresh_begin() and a fixed wait: on this board
- * the BUSY pin reads low and never leaves it, so the BUSY-based waits time out
- * and epd_sleep()'s POF would cut a waveform that may still be running - the
- * glass would keep the old image. 20 s covers a BWR refresh (~15 s warm,
- * slower cold) and fits the 30 s webcam check window. */
+/* Display test firmware: repeatedly blank the panel to pure white. Nothing
+ * else runs - no radio, no polling, no NFC. Each cycle the white LED proves the
+ * code reached the display path, then 2 s later the refresh fires, so the LED
+ * draw and the panel draw never overlap. The refresh is fired with
+ * epd_refresh_begin() and a fixed wait: the BUSY pin reads low and never leaves
+ * it, so BUSY-based waits would time out. Cycles repeat every ~20 s. */
 static void display_test(void)
 {
     uint16_t i;
@@ -65,42 +62,32 @@ static void display_test(void)
     spi_deselect(SPI_DEV_FLASH);
     log_puts("\r\n");
     epd_open();
-    log_puts("pinb=");
-    log_hex8(PINB);
-    log_puts("\r\n");
-    epd_stream_begin(0x10);                 /* black/white plane: white */
-    spi_select(SPI_DEV_EPD);
-    for (i = 0; i < EPD_PLANE_BYTES; i++)
-        spi_transfer(0xFF);
-    spi_deselect(SPI_DEV_EPD);
-    epd_stream_begin(0x13);                 /* red plane: clear */
-    spi_select(SPI_DEV_EPD);
-    for (i = 0; i < EPD_PLANE_BYTES; i++)
-        spi_transfer(0xFF);
-    spi_deselect(SPI_DEV_EPD);
-    epd_refresh_begin();
-    log_puts("refresh fired, pa=");
-    log_hex8(PORTA);
-    log_puts(" pinb=");
-    log_hex8(PINB);
-    log_puts(" vdd=");
-    log_dec(shelfhw_measure_vdd());
-    log_puts("\r\n");
-    for (i = 0; i < 5000; i++)
-        delay(1000);
-    log_puts("t=5 pinb=");
-    log_hex8(PINB);
-    log_puts("\r\n");
-    for (i = 0; i < 15000; i++)
-        delay(1000);
-    log_puts("t=20 pinb=");
-    log_hex8(PINB);
-    log_puts("\r\n");
-    epd_sleep();
-    pwr_off();
-    log_puts("display test: idle\r\n");
-    for (;;)
-        shelfhw_poll();
+
+    for (;;) {
+        shelfhw_led_pulse(SHELFHW_LED_WHITE, 1000);   /* 1 s, 2 s before refresh */
+        for (i = 0; i < 1000; i++)
+            delay(1000);                              /* 1 s gap, LED off */
+        epd_stream_begin(0x10);                        /* black/white plane: white */
+        spi_select(SPI_DEV_EPD);
+        for (i = 0; i < EPD_PLANE_BYTES; i++)
+            spi_transfer(0xFF);
+        spi_deselect(SPI_DEV_EPD);
+        epd_stream_begin(0x13);                        /* red plane: clear */
+        spi_select(SPI_DEV_EPD);
+        for (i = 0; i < EPD_PLANE_BYTES; i++)
+            spi_transfer(0xFF);
+        spi_deselect(SPI_DEV_EPD);
+        epd_refresh_begin();
+        log_puts("refresh, pa=");
+        log_hex8(PORTA);
+        log_puts(" pinb=");
+        log_hex8(PINB);
+        log_puts(" vdd=");
+        log_dec(shelfhw_measure_vdd());
+        log_puts("\r\n");
+        for (i = 0; i < 18000; i++)                    /* ~20 s period */
+            delay(1000);
+    }
 }
 #endif
 
