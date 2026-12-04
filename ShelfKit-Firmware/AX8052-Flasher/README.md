@@ -209,6 +209,26 @@ Status is one byte from opcode `35`.
 
 The console prints the raw byte, and for a normal command it also prints whether `20` and `02` are set. After `erase` it prints only the raw byte. `read`, `write`, `setkey`, `pc`, `reset`, `step`, and `steps` run only when bit `20` is set. `erase` still goes out when a status byte was received, because secure erase is allowed on a locked port. A broken frame aborts the command before that opcode is sent.
 
+## Hub over IP (always-on WebSocket relay)
+
+The same ESP32 also runs a hub-over-IP bridge next to the flasher console, in every build. From boot it brings the network up: when it has stored Wi-Fi creds it joins them and dials the ShelfKit host's WebSocket (the hub's UART0 is pumped to the host as binary frames, and short JSON control frames drive BOOT/RESET and the UART baud so the host can flash the hub over IP too). When it has no creds yet -- first boot, or after `factory` -- it instead starts an open config access point named `ShelfKit-hub-<port>`; join it and open `http://192.168.4.1/` to set the Wi-Fi SSID + password and the host (WS host + port) + token, then Save + reboot. The config page stays reachable at the LAN IP later, and reappears as the AP if Wi-Fi is ever unreachable.
+
+Everything is set at runtime on that page -- no re-flash. The first-boot defaults and the host token are in `include/config.h` (`WIFI_SSID`, `WIFI_PASS`, `HOST_ADDR`, `HOST_PORT`, `HUB_TOKEN`; the token should match the host's `SHELFKIT_HUB_TOKEN`).
+
+The network commands live on the same serial console as the flasher:
+
+| Command | What it does |
+| --- | --- |
+| `net` | wifi / ws / ip (or config AP) |
+| `config` | the current ssid, ws host + port, token |
+| `wifi ap` (or `ap`) | drop to the config access point |
+| `device` | reset the hub; it comes back up in firmware |
+| `boot` | hold BOOT through a reset -> the hub's serial bootloader |
+| `reboot` | reboot this ESP32 |
+| `factory` | wipe the stored config, reboot to the config AP |
+
+The flasher's debug commands and the bridge run at the same time: the debug port drives the debug pins, the bridge drives the hub UART0 (GPIO 43/44). Don't run the `uart`/`run`/`relay`/`bridge`/`app` relay at the same time as the WS bridge -- both pump the same hub UART0, so the bytes would be double-forwarded.
+
 ## Programming
 
 A transfer on the wire is 16 clocks, low bit first: six ones, a start bit of 0, eight data bits, a stop bit of 1. A gap with argument 4 is 32 clocks. Argument 6 is 48 clocks. During a gap the data line is released. The long idle after the first `FF` is 15000 clocks and is not scaled the same way. Reply `01` acknowledges a simple command. A program-counter read is different: the two reply bytes are the counter, high byte then low byte.
@@ -276,7 +296,7 @@ If the chip already holds a 0 where the file needs a 1, the compare fails. Erase
 
 ## Building the ESP32 firmware
 
-One target, in `platformio.ini`: ESP32-S3-DevKitC-1, Arduino core, console at 115200. No extra libraries.
+Targets in `platformio.ini`: ESP32-S3, Arduino core, console at 115200. The only external library is `arduinoWebSockets` (pulled by `lib_deps`) for the always-on hub-over-IP bridge.
 
 ```
 pio run -t upload --upload-port COM5

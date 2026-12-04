@@ -7,6 +7,7 @@
 #include "ax_pins.h"
 #include "bootloader_image.h"
 #include "tag_image.h"
+#include "net_relay.h"
 
 static uint8_t g_key[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
@@ -58,6 +59,13 @@ static void print_help(void) {
   Serial.println("uart               enter the bootloader, relay the console to UART0 (ESC -> app @115200)");
   Serial.println("bridge             transparent console<->UART0 @115200 (hub app), until reboot");
   Serial.println("app                cold-boot the app: BOOT high + reset (bootloader auto-runs), dump @115200");
+  Serial.println("net                wifi/ws/ip status (the always-on hub-over-IP bridge)");
+  Serial.println("config             current network settings (ssid/ws host+port/token)");
+  Serial.println("wifi ap | ap       drop to the config AP (web page to set creds)");
+  Serial.println("device             reset the hub (comes back up in firmware)");
+  Serial.println("boot               enter the hub's serial bootloader (hold BOOT through a reset)");
+  Serial.println("reboot             reboot this ESP32");
+  Serial.println("factory            wipe settings, reboot to the config AP");
   Serial.println("Do not power the AX8052 from 5 V.");
 }
 
@@ -1018,6 +1026,10 @@ static void handle_line(char* line) {
     *line = 0;
   }
 
+  // Network / hub-over-IP bridge commands (see net_relay.cpp). Recognized ones
+  // are handled and return; anything else falls through to the flasher commands.
+  if (net_handle(cmd, arg1)) return;
+
   if (strcmp(cmd, "help") == 0) {
     print_help();
     return;
@@ -1190,6 +1202,7 @@ void setup(void) {
   ax_report_clock();
   print_help();
   print_pins();
+  net_init();
 }
 
 void loop(void) {
@@ -1214,4 +1227,5 @@ void loop(void) {
     if (n < (int)sizeof(buf) - 1) buf[n++] = c;
     else overflow = 1;
   }
+  net_loop();
 }

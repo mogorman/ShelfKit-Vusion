@@ -1,5 +1,9 @@
 # Hub-IP
 
+> **Superseded.** The `AX8052-Flasher` ESP32 firmware now carries this same
+> hub-over-IP bridge (plus the flasher), so use that for a new hub. This project
+> is kept for reference only.
+
 Run a ShelfKit hub over Wi-Fi instead of a USB-serial cable. This ESP32 sits
 between the hub and the network: it pumps the hub's UART to the ShelfKit host as
 a WebSocket, and turns a couple of control messages into the hub's BOOT/RESET
