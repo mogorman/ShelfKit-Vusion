@@ -17,8 +17,9 @@ SM_OP_FW_END = 6
 SM_FW_HDR = 3
 SM_FW_CHUNK = 28          # SL_MAX_PAYLOAD - SM_FW_HDR
 
-# shelfota.h: the image has to fit between 0x3000 and the bootloader's jump vector
-IMAGE_MAX = 0xA7F0        # 0x3000..0xD7FE, minus the two vector bytes
+# shelfota.h: the image is staged in the 128 KiB SPI at 0x3000 but programmed to
+# code flash from 0, so it is bounded by the jump-vector erase sector (0xD000..0xDFFF)
+IMAGE_MAX = 0xD000        # keep the image inside code sector 0xC000 (ends 0xCFFF)
 BYTES = "bytes"           # only used in messages
 
 
