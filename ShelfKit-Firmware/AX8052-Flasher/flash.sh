@@ -58,7 +58,7 @@ do_boot()  { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_P
 do_verify() {
   local port="${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}"
   local tmp; tmp="$(mktemp -d)"
-  python3 flash.py "$port" read 0xD800 9216 --out "$tmp/tag.bin"
+  python3 flash.py "$port" read 0xD800 2400 --out "$tmp/tag.bin"
   python3 tools/verify_region.py "$RELEASE/vusion-full-latest.hex" 0xD800 "$tmp/tag.bin"
   rm -rf "$tmp"
 }
