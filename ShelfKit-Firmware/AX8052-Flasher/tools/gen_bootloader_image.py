@@ -42,6 +42,10 @@ def main():
     out_dir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), "..", "src")
     name = sys.argv[3] if len(sys.argv) > 3 else "bootloader"
     out, lo = load_hex(hex_path)
+    # The AX8052 flash is word-programmed: every write needs an even length. Pad
+    # the FF-filled span to a whole word so the flasher's writes stay aligned.
+    if len(out) & 1:
+        out.append(0xFF)
     # The flasher's staging buffer is 0xFC00 (64512) bytes; reject larger images.
     if len(out) > 0xFC00:
         raise ValueError("image is %d bytes, over the 0xFC00 staging buffer" % len(out))
