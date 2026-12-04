@@ -7,7 +7,7 @@
 // OE is active low: the pin level is high when the data driver is released.
 
 static const int kPinClk = 37;
-static const int kPinDataOut = 5;
+static const int kPinDataOut = 4;
 static const int kPinDataIn = 33;
 static const int kPinOe = 7;
 static const int kPinResetN = 34;
@@ -17,9 +17,9 @@ static const int kPinDbgEn = 38;
 // only to use the `uart` command; the debug-port paths above do not need them.
 // TX/RX ride the board's UART0 header (43/44), free because the console is
 // USB-CDC; BOOT uses 36, free on this quad-PSRAM board (octal would take 33-37).
-static const int kPinBoot = 36;
-static const int kPinUartTxd = 43;
-static const int kPinUartRxd = 44;
+static const int kPinBoot = 1;
+static const int kPinUartTxd = 3;
+static const int kPinUartRxd = 5;
 
 // Half-period of DBG_CLK. The link is synchronous. 4 us (125 kHz) is the safe
 // default; the build environments go faster (1.25 us/400 kHz is the fastest
