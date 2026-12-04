@@ -35,6 +35,10 @@ uint8_t img_rx_result_pending(void);
 void img_rx_result_done(void);
 extern uint8_t __xdata img_res_busy;   /* status low 2 bits | bit 3 = fast B/W path */
 
+/* CRC-16 of the last cleanly-refreshed image, or 0 if none yet. main.c copies it into
+ * every poll (SM_POLL_IMGCHK_*) so the server can tell which tags drifted. */
+uint16_t img_rx_chk(void);
+
 /* Implemented in main.c: park the radio (deep sleep) and cancel the listen window. */
 void tag_radio_park(void);
 

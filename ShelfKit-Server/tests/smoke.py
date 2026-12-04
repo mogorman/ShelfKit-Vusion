@@ -384,8 +384,8 @@ def main() -> int:
               wframes[0][0] == hubhost.OP_WBEGIN
               and (wframes[0][1] | (wframes[0][2] << 8)) == 64
               and (wframes[0][3] | (wframes[0][4] << 8)) == 32
-              and (len(wframes[0]) == 6) == expect_fast
-              and (not expect_fast or wframes[0][5] == hubhost.WB_FAST), wframes[0])
+              and (len(wframes[0]) == 8) == expect_fast
+              and (not expect_fast or wframes[0][7] == hubhost.WB_FAST), wframes[0])
         band = bytearray()
         plane = 0
         want0 = bytes(img.bw)[64 * 19:96 * 19]         # old rows when fast, else B/W

@@ -7,7 +7,8 @@
  *   [2]    attempts the previous poll needed (0 = none yet)
  *   [3]    RSSI in dBm (signed) of the hub's previous answer, 0 = none yet
  *   [4..5] supply voltage, volts*256
- *   [6..14] only on a poll started by an NFC tap: firmware version, build, power stats
+ *   [6..7] CRC-16 of the last successfully-refreshed image (0x0000 = none yet)
+ *   [8..]  only on a poll started by an NFC tap: firmware version, build, power stats
  *
  * POLL_RSP (hub -> tag), SM_RSP_LEN bytes:
  *   [0]    command for the tag, SM_CMD_*
@@ -17,7 +18,7 @@
 #ifndef SHELFMSG_H
 #define SHELFMSG_H
 
-#define SM_POLL_LEN         6
+#define SM_POLL_LEN         8
 #define SM_POLL_UPTIME_LO   0
 #define SM_POLL_UPTIME_HI   1
 #define SM_POLL_ATTEMPTS    2
@@ -25,28 +26,36 @@
 /* supply voltage in volts*256 (3.00 V -> 0x0300), measured by the tag at each poll */
 #define SM_POLL_VDD_LO      4
 #define SM_POLL_VDD_HI      5
+/* CRC-16 of the last successfully-refreshed image, or 0x0000 if the tag has
+ * never shown (or the checksum the tag's own XRAM, so a power cycle clears it).
+ * The server keeps its own copy of what it last pushed, so it can tell which tags drifted. */
+#define SM_POLL_IMGCHK_LO   6
+#define SM_POLL_IMGCHK_HI   7
 
 /* Extended POLL, sent only for a poll the user started by tapping the tag with a phone
- * (len SM_POLL_EXT_LEN): which firmware this tag runs and its latest power figures. A
- * normal poll stays SM_POLL_LEN bytes - nothing extra goes over the air on the idle fleet. */
-#define SM_POLL_EXT_LEN     15
-#define SM_POLL_FW_MAJOR    6
-#define SM_POLL_FW_MINOR    7
-#define SM_POLL_FW_PATCH    8
-#define SM_POLL_FW_BUILD_LO 9       /* build counter, little endian */
-#define SM_POLL_FW_BUILD_HI 10
-#define SM_POLL_AVG_UA_LO   11      /* average current since boot, microamps */
-#define SM_POLL_AVG_UA_HI   12
-#define SM_POLL_LIFE_D_LO   13      /* estimated battery life in days (CR2450), 0xFFFF = n/a */
-#define SM_POLL_LIFE_D_HI   14
+ * (len SM_POLL_EXT_LEN): which firmware this tag runs and its latest power figures.
+ * Normal poll stays SM_POLL_LEN bytes - nothing extra goes over the air on idle fleet. */
+#define SM_POLL_EXT_LEN     20
+#define SM_POLL_FW_MAJOR    8
+#define SM_POLL_FW_MINOR    9
+#define SM_POLL_FW_PATCH    10
+#define SM_POLL_FW_BUILD_LO 11      /* build counter, little endian */
+#define SM_POLL_FW_BUILD_HI 12
+#define SM_POLL_AVG_UA_LO   13      /* average current since boot, microamps */
+#define SM_POLL_AVG_UA_HI   14
+#define SM_POLL_LIFE_D_LO   15      /* estimated battery life in days (CR2450), 0xFFFF = n/a */
+#define SM_POLL_LIFE_D_HI   16
+#define SM_POLL_IVL_LO      17      /* next wakeup interval, seconds (little endian */
+#define SM_POLL_IVL_HI      18
+#define SM_POLL_EVT         19      /* what started this poll: 0 none/boot, 1 NFC tap */
 
 /* Extended POLL carrying the outcome of the last completed panel refresh (len
  * SM_POLL_IMG_LEN): did the waveform actually run. Sent once, like the NFC poll, so a
  * bench can see over the radio whether a (fast) partial window really drove the glass -
  * the tag's own UART is off during panel ops (RST shares the UART RX pin), so this is the
  * reliable channel. The refresh time stays in the tag's own log. */
-#define SM_POLL_IMG_LEN     7
-#define SM_POLL_IMG_BUSY    6       /* low 2 bits: 0 = never ran, 1 = ran + settled, 2 = timed out; bit 3 = fast B/W path */
+#define SM_POLL_IMG_LEN     9
+#define SM_POLL_IMG_BUSY    8       /* low 2 bits: 0 = never ran, 1 = ran + settled, 2 = timed out; bit 3 = fast B/W path */
 
 #define SM_RSP_LEN          3
 #define SM_RSP_CMD          0
@@ -67,7 +76,9 @@
  * chunks must arrive in order (the hub waits for each ACK before the next).
  *
  *   [0]  opcode
- *   BEGIN  : (no more bytes)  wakes the panel, ready for plane 0
+ *   BEGIN  : [1..2] CRC-16 of the whole image (LE) - the tag stores it and reports it
+ *            in its polls so the server knows the glass matches what was pushed.
+ *            Older tags ignore the two bytes; newer tags read them when present.
  *   CHUNK  : [1] plane (SM_PLANE_*), [2..3] offset in the plane (LE),
  *            [4..] data, 1..SM_IMG_CHUNK bytes
  *   END    : refreshes the panel if both planes arrived complete
@@ -83,6 +94,11 @@
 
 #define SM_IMG_HDR          4
 #define SM_IMG_CHUNK        28      /* SL_MAX_PAYLOAD - SM_IMG_HDR */
+/* BEGIN carries the full-image CRC-16 in [1..2] (little endian). A tag with no image yet
+ * reports 0x0000; the server keeps what it last pushed and re-pushing is a no-op then. */
+#define SM_IMG_BEGIN_CRC_LO 1
+#define SM_IMG_BEGIN_CRC_HI 2
+#define SM_IMG_BEGIN_HDR    3       /* opcode + CRC; older tags sent opcode only */
 
 /*
  * Partial-window image (hub -> tag / hub -> hub panel): WBEGIN instead of
@@ -93,12 +109,14 @@
  * red drive inside the window is undefined. END refreshes only the window
  * (IL0373 PTL/PTIN/PTOUT), in a time roughly proportional to h.
  *
- *   WBEGIN : [1..2] y0 (LE), [3..4] h (LE) - full-width window
+ *   WBEGIN : [1..2] y0 (LE), [3..4] h (LE), [5..6] full-image CRC-16 (LE) - the
+ *            window updates a band but the CRC still covers the whole frame, so a
+ *            tag reporting it means the full frame on the glass matches.
  *   CHUNK  : [1] plane, [2..3] offset within the window's plane (LE)
  *   END    : refreshes the window if both planes arrived complete
  *
- * A sixth byte is optional and older firmware ignores it:
- *   [5]    SM_WB_FAST: drive the window with the fast B/W register LUTs
+ * A seventh byte is optional and older firmware ignores it:
+ *   [7]    SM_WB_FAST: drive the window with the fast B/W register LUTs
  *          instead of the OTP waveform - no flashing, ~0.5 s. Red is not
  *          driven at all, and the two planes change meaning: plane 0 is
  *          the OLD B/W rows of the window, plane 1 the NEW. Only send it
@@ -106,6 +124,9 @@
  */
 #define SM_OP_IMG_WBEGIN    13
 #define SM_IMG_WBEGIN_HDR   5
+#define SM_IMG_WBEGIN_CRC_LO 5      /* full-image CRC-16, always present (LE) */
+#define SM_IMG_WBEGIN_CRC_HI 6
+#define SM_IMG_WBEGIN_FAST  7       /* optional: SM_WB_FAST */
 #define SM_WB_FAST          0x01
 
 /*
@@ -162,6 +183,14 @@
  * with a fresh random id and no pending image. Nothing else is sent with it.
  */
 #define SM_OP_WIPE          8
+
+/*
+ * LED blink (hub -> tag), one DATA frame: [0] SM_OP_BLINK, [1] pulse count.
+ * The tag pulses all four LEDs (white/blue/green/red) together that many times -
+ * a "yes, I heard you" for a tag out of sight. While it blinks the tag is driving
+ * the LEDs, so it does not poll. The count is capped on the tag (max 10).
+ */
+#define SM_OP_BLINK         14
 
 /*
  * SPI flash read-back (hub -> tag, tag -> hub), one request and a stream of

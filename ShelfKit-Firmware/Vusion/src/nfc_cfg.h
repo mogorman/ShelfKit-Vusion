@@ -9,6 +9,6 @@
  * loads them at its next power-up. The result is logged. */
 /* Bit-banged mode-1 transport, the UID self-test, and the FD configuration check. */
 void nfc_probe(void);           /* read the UID and verify its check bytes */
-void nfc_cfg_fd(void);          /* select field detect on the WIP_FD pin */
+void nfc_cfg_fd(uint16_t node_id); /* field detect + stamp the NDEF URL from base + node id */
 
 #endif

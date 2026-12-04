@@ -61,6 +61,15 @@ static uint32_t __xdata panel_ticks;    /* time spent in refresh waveforms, for 
 static uint8_t __xdata img_result;      /* a result is waiting for the next ACKed poll */
 uint8_t __xdata img_res_busy;           /* status low 2 bits | bit 3 = fast B/W path */
 
+/* The CRC-16 of the image being transferred (img_chk_new, set at BEGIN/WBEGIN) and
+ * the one the panel last successfully refreshed (img_chk, committed only on a clean
+ * refresh_done). The tag reports img_chk in its polls; the server compares it to what
+ * it pushed and re-pushes if they drift. XRAM: a power cycle clears it (reports 0),
+ * which safely triggers one re-push. Committed only on success so a torn transfer
+ * keeps the previous image's checksum, not the half-received one's. */
+static uint16_t __xdata img_chk;
+static uint16_t __xdata img_chk_new;
+
 /* Bytes one plane of the transfer in progress takes: the whole frame, or just
  * the window rows of a WBEGIN transfer (full width, so win_h * 19 bytes). */
 static uint16_t plane_bytes(void)
@@ -99,10 +108,22 @@ static void panel_power_on(void)
         delay(1000);
 }
 
+/* Internal RAM is nearly full on the tag: the message and the working values live in XRAM.
+ * Declared before on_begin so the BEGIN/WBEGIN handlers can read the full-image CRC. */
+static const uint8_t __xdata * __xdata msg;
+static uint8_t __xdata msg_len;
+static uint8_t __xdata n;
+static uint16_t __xdata off;
+
 static void on_begin(void)
 {
     if (refreshing)
         return;                 /* the panel is busy with the last image */
+    if (msg_len >= SM_IMG_BEGIN_HDR)
+        img_chk_new = (uint16_t)msg[SM_IMG_BEGIN_CRC_LO] |
+                      ((uint16_t)msg[SM_IMG_BEGIN_CRC_HI] << 8);
+    else
+        img_chk_new = img_chk;   /* older hub sent no CRC: keep whatever we had */
     log_puts("img begin\r\n");
     /* Green = "an image is starting". One short flash: the white LED used to be
      * held on for the whole transfer (minutes), which warmed the panel and
@@ -121,12 +142,6 @@ static void on_begin(void)
     log_puts("img panel open\r\n");
 }
 
-/* Internal RAM is nearly full on the tag: the message and the working values live in XRAM */
-static const uint8_t __xdata * __xdata msg;
-static uint8_t __xdata msg_len;
-static uint8_t __xdata n;
-static uint16_t __xdata off;
-
 /* A partial-window transfer: the same flow as BEGIN, but the panel is opened
  * for rows win_y..win_y+win_h-1 and each plane takes win_h*19 bytes. Both
  * planes still arrive (the red one as 0xFF rows when nothing red changed):
@@ -138,7 +153,12 @@ static void on_wbegin(void)
         return;                 /* the panel is busy with the last image */
     win_y = (uint16_t)msg[1] | ((uint16_t)msg[2] << 8);
     win_h = (uint16_t)msg[3] | ((uint16_t)msg[4] << 8);
-    win_fast = (msg_len >= SM_IMG_WBEGIN_HDR + 1) && (msg[5] & SM_WB_FAST);
+    if (msg_len > SM_IMG_WBEGIN_CRC_HI)
+        img_chk_new = (uint16_t)msg[SM_IMG_WBEGIN_CRC_LO] |
+                      ((uint16_t)msg[SM_IMG_WBEGIN_CRC_HI] << 8);
+    else
+        img_chk_new = img_chk;   /* older hub sent no CRC: keep whatever we had */
+    win_fast = (msg_len > SM_IMG_WBEGIN_FAST) && (msg[SM_IMG_WBEGIN_FAST] & SM_WB_FAST);
     if (!win_h || win_y + win_h > EPD_H) {
         log_puts("img wbegin bad\r\n");
         return;
@@ -258,6 +278,7 @@ static void refresh_done(uint8_t st)
         if (win_h)
             epd_window_end();      /* PTOUT before the panel goes to sleep */
         panel_off();
+        img_chk = img_chk_new;     /* only a clean refresh counts as "showing this" */
     }
     /* which path the last refresh took, for the radio (the time stays in the log).
      * Reported on the next check-in, not a dedicated poll: keeps this small. */
@@ -387,4 +408,11 @@ uint8_t img_rx_result_pending(void)
 void img_rx_result_done(void)
 {
     img_result = 0;
+}
+
+/* CRC-16 of the last cleanly-refreshed image, or 0 if none (the tag reports this
+ * in every poll; the server compares it to what it pushed). */
+uint16_t img_rx_chk(void)
+{
+    return img_chk;
 }

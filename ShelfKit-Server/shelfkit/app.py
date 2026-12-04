@@ -64,6 +64,9 @@ RE_RSP = re.compile(r"^RSP ([0-9a-fA-F]{4,8}) cmd=([0-9a-fA-F]{2})\b")
 #   POLL src=15b3 ... fw=0.0.1-7 avg=50uA life=516d
 RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-(\d+) avg=(\d+)uA life=(\d+)d\b")
 RE_POLL_VDD = re.compile(r"\bvdd=([0-9a-fA-F]{4})\b")
+# Every poll carries the CRC-16 of the image the tag last refreshed (imgchk=XXXX, 0000 = none).
+# The server compares it to what it pushed (tag_intended) to know which tags drifted.
+RE_POLL_IMGCHK = re.compile(r"\bimgchk=([0-9a-fA-F]{4})\b")
 
 # Average CR2450 (3 V lithium coin cell): voltage is almost flat until the cell
 # is nearly empty, so this is a monotonic estimate, not a coulomb count.
@@ -217,6 +220,11 @@ class App:
         self.tag_fw: dict[int, dict] = {}
         # name, when, render key (the key lets the Fleet show the frame as a thumb)
         self.tag_push: dict[int, tuple[str, float, str | None]] = {}
+        # addr -> CRC-16 the tag reports its glass is showing (from its polls; 0 = none yet)
+        self.tag_imgchk: dict[int, int] = {}
+        # addr -> CRC-16 of the image we last pushed to it (the "intended" display). A tag
+        # whose announced checksum differs from this is stale and needs a re-push.
+        self.tag_intended: dict[int, int] = {}
         # Editable per tag: alias, notes, and fleet-map position
         self.tag_meta: dict[int, dict] = {}
         self.send_to: int | None = None
@@ -662,6 +670,9 @@ class App:
                 if vdd:
                     self.tag_vdd[addr] = (int(vdd.group(1), 16), time.time())
                     volt_store = (f"{addr:04X}", int(vdd.group(1), 16), time.time())
+                imgchk = RE_POLL_IMGCHK.search(text)
+                if imgchk:
+                    self.tag_imgchk[addr] = int(imgchk.group(1), 16)
                 counted = addr
                 event = ("sync", f"{addr:04X}", None)
             if RE_BOOTLOADER.match(text):
@@ -746,6 +757,8 @@ class App:
             for addr, count in self.tags.items():
                 push = self.tag_push.get(addr)
                 meta = self.tag_meta.get(addr) or {}
+                announced = self.tag_imgchk.get(addr)
+                intended = self.tag_intended.get(addr)
                 detail[str(addr)] = {
                     "count": count,
                     "seen": round(now - self.tag_seen.get(addr, now), 1),
@@ -766,6 +779,16 @@ class App:
                         if push is not None
                         else None
                     ),
+                    "img": {
+                        "announced": announced,
+                        "intended": intended,
+                        # None = cannot tell (tag never reported, or we never pushed to it);
+                        # False = the tag is showing something other than what we last sent.
+                        "match": (
+                            None if (announced is None or intended is None)
+                            else announced == intended
+                        ),
+                    },
                 }
             return {
                 "panes": [self.panes[key].state() for key in self.keys],
@@ -1971,9 +1994,13 @@ class App:
             band = bytes(rendered.red)[window[0] * 19:(window[0] + window[1]) * 19]
             can_fast = band == b"\xff" * (window[1] * 19) and old_bw is not None
             fast = False if mode == "slow" else can_fast
+        # CRC-16 of the whole frame (BW then RED), sent with the image and reported back in
+        # the tag's polls - so a re-push is detectable if the tag's glass drifts.
+        from . import firmware
+        crc = firmware.crc16(bytes(rendered.bw) + bytes(rendered.red))
         frames = list(hubhost.image_messages(rendered.bw, rendered.red,
-                                             window=window, fast=fast, old_bw=old_bw))
-        return frames, rendered, window, fast
+                                             window=window, fast=fast, old_bw=old_bw, crc=crc))
+        return frames, rendered, window, fast, crc
 
     def enqueue(self, kind: str, addr: int, label: str, **params) -> dict:
         with self.lock:
@@ -2001,9 +2028,10 @@ class App:
                     rows = params.get("rows") if kind == "image" else None
                     mode = params.get("mode") if kind == "image" else None
                     prev = self.tag_prev.get(addr)
-                    frames, rendered, window, fast = self._stage(
+                    frames, rendered, window, fast, crc = self._stage(
                         params.get("path"), fit, dither, rows,
                         prev[0] if rows else None, mode or "auto")
+                    params["img_crc"] = crc
                     params["staged"] = (frames, rendered.key)
                     params["staged_note"] = (
                         f"{rendered.source[0]}x{rendered.source[1]}"
@@ -2300,6 +2328,9 @@ class App:
         with self.lock:
             job["state"] = "done" if ok else "failed"
             job["error"] = None if ok else error
+            if ok and params.get("img_crc") is not None:
+                # what this tag should be showing now; its next poll reports what it IS
+                self.tag_intended[addr] = params["img_crc"]
             self.status = (f"{job['label']} delivered to {addr:04X}" if ok
                            else f"{job['label']} failed: {error}")
         self._event("ok" if ok else "fail", f"{addr:04X}", job["label"])
@@ -2396,7 +2427,10 @@ class App:
                     f"{f', rotation {rendered.angle} deg' if rendered.angle else ''}"
                     f" -> {rendered.fitted[0]}x{rendered.fitted[1]}, {fit}, {dither}",
                 )
-                frames = list(hubhost.image_messages(rendered.bw, rendered.red))
+                from . import firmware
+                frames = list(hubhost.image_messages(rendered.bw, rendered.red,
+                                                     crc=firmware.crc16(
+                                                         bytes(rendered.bw) + bytes(rendered.red))))
                 render_key = rendered.key
 
             if not self._ping_hub(key, cancel):

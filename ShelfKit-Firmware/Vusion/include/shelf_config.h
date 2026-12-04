@@ -92,11 +92,13 @@
 #ifndef SHELF_NFC_RAIL_HOLD
 #define SHELF_NFC_RAIL_HOLD     1
 #endif
-/* What a phone gets from the tag. "" = an empty NDEF message: the phone detects the tag and
- * opens nothing. To open a page later, put it here in full, e.g. "https://example.com/t"
- * (at most 48 characters). With SHELF_NFC_NDEF_SYNC 1 the tag compares the chip's NDEF area
- * with this at every boot and rewrites it only when it differs (a few EEPROM pages, once). */
-#define SHELF_NFC_URL           ""
+/* What a phone opens when it taps the tag: this base, followed by the tag's 4-hex node id
+ * (e.g. https://p.rldn.net/27/01a3), which the server turns into the tag's dashboard. The
+ * base plus the 4 id digits must fit in 48 characters. With SHELF_NFC_NDEF_SYNC 1 the tag
+ * compares the chip's NDEF area with this at every boot and rewrites it only when it differs
+ * (a few EEPROM pages, once) - so the URL is stamped at first boot, from the id read in
+ * shelf_id.c, and survives firmware updates. */
+#define SHELF_NFC_URL_BASE      "https://p.rldn.net/27/"
 #define SHELF_NFC_NDEF_SYNC     1
 /* 1 = read the NFC chip's UID and dump its configuration area at boot. Read-only. */
 #define SHELF_NFC_PROBE         0

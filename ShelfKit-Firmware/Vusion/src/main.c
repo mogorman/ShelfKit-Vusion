@@ -79,6 +79,7 @@ static uint8_t __xdata radio_asleep;
 static uint16_t __xdata fails;
 static uint32_t __xdata poll_due_s;
 static uint32_t __xdata ap_delay_s;     /* delay the hub asked for, seconds */
+static uint16_t __xdata last_interval;  /* next_interval()'s last choice: reported on a tap poll */
 /* burst polling: the last reply said "data follows" (data_pending), how many polls
  * in a row did (active_polls), and how many cool-down polls are left after it */
 static uint8_t __xdata data_pending;
@@ -142,6 +143,7 @@ static uint32_t next_interval(void) __reentrant
 
     if (ap_delay_s > interval)          /* the hub asked for a longer gap */
         interval = ap_delay_s;
+    last_interval = (interval > 0xFFFFUL) ? 0xFFFF : (uint16_t)interval;
     return interval;
 }
 
@@ -486,6 +488,12 @@ static void poll_cb(struct wtimer_desc __xdata *desc)
     poll_payload[SM_POLL_UPTIME_HI] = (uint8_t)(up >> 8);
     poll_payload[SM_POLL_ATTEMPTS] = last_attempts;
     poll_payload[SM_POLL_RSSI] = (uint8_t)last_hub_rssi;
+    /* what the glass last showed: the server compares it to what it pushed. 0 = none yet. */
+    {
+        uint16_t chk = img_rx_chk();
+        poll_payload[SM_POLL_IMGCHK_LO] = (uint8_t)chk;
+        poll_payload[SM_POLL_IMGCHK_HI] = (uint8_t)(chk >> 8);
+    }
 
     poll_len = SM_POLL_LEN;
     sent_ext = 0;
@@ -509,6 +517,13 @@ static void poll_cb(struct wtimer_desc __xdata *desc)
             pow_total_ms = 0xFFFFUL;
         poll_payload[SM_POLL_LIFE_D_LO] = (uint8_t)pow_total_ms;
         poll_payload[SM_POLL_LIFE_D_HI] = (uint8_t)(pow_total_ms >> 8);
+        poll_payload[SM_POLL_IVL_LO] = (uint8_t)last_interval;
+        poll_payload[SM_POLL_IVL_HI] = (uint8_t)(last_interval >> 8);
+#if SHELF_NFC_POLL
+        poll_payload[SM_POLL_EVT] = nfc_seen ? 1 : 0;   /* this poll was started by a tap */
+#else
+        poll_payload[SM_POLL_EVT] = 0;
+#endif
         poll_len = SM_POLL_EXT_LEN;
         sent_ext = 1;
     } else if (img_rx_result_pending()) {
@@ -550,7 +565,7 @@ void main(void)
 #if SHELF_NFC_POLL
     /* The NFC chip's field-detect pin has to be selected before the interrupt on
      * PB3 can ever see a reader; the SPI bus is up by now. */
-    nfc_cfg_fd();
+    nfc_cfg_fd(node_id);
 #endif
 
     log_puts("\r\n*** ShelfKit tag, node ");

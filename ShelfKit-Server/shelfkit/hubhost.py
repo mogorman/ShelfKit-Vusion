@@ -121,7 +121,7 @@ def build_line(cmd, addr, payload=b""):
     return f"{cmd}{(body + bytes([chk])).hex()}"
 
 
-def image_messages(bw, red, chunk=CHUNK, compress=True, window=None, fast=False, old_bw=None):
+def image_messages(bw, red, chunk=CHUNK, compress=True, window=None, fast=False, old_bw=None, crc=None):
     """Yield the DATA payloads of one image transfer, BEGIN first, END last.
 
     With compress, each plane goes as ECO chain code (ZCHUNKs + ZEND) when that is
@@ -147,10 +147,14 @@ def image_messages(bw, red, chunk=CHUNK, compress=True, window=None, fast=False,
         if fast:
             if old_bw is None or len(old_bw) < end:
                 raise ValueError("a fast window needs the previous B/W plane (old_bw)")
-            head = bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8, WB_FAST])
+            head = bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8])
+            # CRC (full frame) in [5..6], the fast flag then moves to [7].
+            head += bytes([crc & 0xFF, crc >> 8, WB_FAST]) if crc is not None else bytes([WB_FAST])
             planes = ((PLANE_BW, old_bw), (PLANE_RED, bw))    # 0x10 = old, 0x13 = new
         else:
             head = bytes([OP_WBEGIN, y & 0xFF, y >> 8, h & 0xFF, h >> 8])
+            if crc is not None:
+                head += bytes([crc & 0xFF, crc >> 8])
             planes = ((PLANE_BW, bw), (PLANE_RED, red))
         yield head
         for plane, data in planes:
@@ -159,7 +163,10 @@ def image_messages(bw, red, chunk=CHUNK, compress=True, window=None, fast=False,
                 yield bytes([OP_CHUNK, plane, off & 0xFF, off >> 8]) + data[off:off + chunk]
         yield bytes([OP_END])
         return
-    yield bytes([OP_BEGIN])
+    if crc is not None:
+        yield bytes([OP_BEGIN, crc & 0xFF, crc >> 8])
+    else:
+        yield bytes([OP_BEGIN])
     for plane, data in ((PLANE_BW, bw), (PLANE_RED, red)):
         data = bytes(data)
         packed = None

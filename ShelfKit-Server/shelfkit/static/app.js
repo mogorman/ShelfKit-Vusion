@@ -516,6 +516,7 @@ function tagRows() {
       seen,
       count: detail.count ?? count,
       push: detail.push || null,
+      img: detail.img || null,
     };
   });
 }
@@ -559,6 +560,19 @@ function hubPane() {
 }
 
 // ── shared tag parts ───────────────────────────────────────────────────────
+/* [text, isBad] for the inspector: does the tag's glass match what we last pushed? */
+function imageSync(row) {
+  const img = row.img;
+  if (!img) return ["old firmware", false];
+  if (img.match === true) return ["matches last push", false];
+  if (img.match === false) {
+    const a = img.announced != null ? img.announced.toString(16).padStart(4, "0") : "?";
+    const i = img.intended != null ? img.intended.toString(16).padStart(4, "0") : "?";
+    return [`stale: showing ${a}, sent ${i}`, true];
+  }
+  return ["no checksum yet", false];
+}
+
 function statusWord(row) {
   return STATUS_LABEL[row.status];
 }
@@ -1611,6 +1625,7 @@ function renderInspector() {
     ["Reported", row.fw ? `${ageText(row.fw.age)} ago` : "Never"],
     ["Last push", row.push ? `${ageText(row.push.age)} ago` : "None"],
     ["Image", row.push ? row.push.name : "None"],
+    ["In sync", ...imageSync(row)],
   ];
   const signature = JSON.stringify(facts);
   if (signatures.facts !== signature) {

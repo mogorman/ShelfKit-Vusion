@@ -180,6 +180,41 @@ static void on_end(void)
     cpu_reset();
 }
 
+/* A hub command: pulse all four LEDs together `count` times - the "I heard you"
+ * for a tag out of sight. Blocking: the next poll is already armed, so this only
+ * holds the radio awake for the blink's ~1 s (count capped at 10 x ~150 ms). */
+static void blink_wait_ms(uint16_t ms)
+{
+    while (ms--)
+        delay(1000);
+}
+
+static void on_blink(uint8_t count)
+{
+    uint8_t i;
+
+    if (!count)
+        count = 1;
+    if (count > 10)
+        count = 10;
+    log_puts("blink x");
+    log_dec(count);
+    log_nl();
+    for (i = 0; i < count; i++) {
+        shelfhw_led(SHELFHW_LED_WHITE, 1);
+        shelfhw_led(SHELFHW_LED_BLUE, 1);
+        shelfhw_led(SHELFHW_LED_GREEN, 1);
+        shelfhw_led(SHELFHW_LED_RED, 1);
+        blink_wait_ms(SHELFHW_LED_PULSE_MS);
+        shelfhw_led(SHELFHW_LED_WHITE, 0);
+        shelfhw_led(SHELFHW_LED_BLUE, 0);
+        shelfhw_led(SHELFHW_LED_GREEN, 0);
+        shelfhw_led(SHELFHW_LED_RED, 0);
+        if (i + 1 < count)
+            blink_wait_ms(SHELFHW_LED_PULSE_MS);
+    }
+}
+
 uint8_t fw_rx_data(const uint8_t __xdata *payload, uint8_t len)
 {
     if (len < 1)
@@ -243,6 +278,11 @@ uint8_t fw_rx_data(const uint8_t __xdata *payload, uint8_t len)
         } else {
             log_puts("id set FAILED\r\n");
         }
+        break;
+    case SM_OP_BLINK:
+        if (len < 2)
+            return 1;
+        on_blink((uint8_t)msg[1]);
         break;
     default:
         return 0;

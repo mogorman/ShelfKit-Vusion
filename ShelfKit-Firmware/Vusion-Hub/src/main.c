@@ -88,6 +88,9 @@ static void log_rx(const struct sl_rx __xdata *rx)
             log_puts(" vdd=");
             log_hex16((uint16_t)rx->payload[SM_POLL_VDD_LO] |
                       ((uint16_t)rx->payload[SM_POLL_VDD_HI] << 8));
+            log_puts(" imgchk=");
+            log_hex16((uint16_t)rx->payload[SM_POLL_IMGCHK_LO] |
+                      ((uint16_t)rx->payload[SM_POLL_IMGCHK_HI] << 8));
         }
         if (rx->len >= SM_POLL_IMG_LEN && rx->len < SM_POLL_EXT_LEN) {
             /* a poll carrying the last panel refresh outcome (src is printed above):

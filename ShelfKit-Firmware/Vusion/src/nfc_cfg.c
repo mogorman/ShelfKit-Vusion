@@ -243,30 +243,43 @@ static void nfc_ee_write_page(uint16_t addr, uint8_t off)
 
 /* ── what a phone finds when it reads the tag ─────────────────────────────────────────────
  * The chip is an NFC Forum Type 2 tag: the capability container (E1 ..) sits at 0x00C and the
- * TLV area with the NDEF message starts at 0x010. SHELF_NFC_URL "" keeps that message empty
- * (03 00 FE): the phone sees a tag and nothing to open. With a URL it is one URI record
- * (03 len D1 01 len+1 55 00 <url> FE). Only differing pages are written, so after the first
- * boot this is one read. Pages are 4 bytes; file-scope variables because there is no spare
- * internal RAM. */
+ * TLV area with the NDEF message starts at 0x010. The message is one URI record
+ * (03 len D1 01 len+1 55 00 <url> FE) whose URL is SHELF_NFC_URL_BASE followed by the tag's
+ * 4-hex node id, e.g. "https://p.rldn.net/27/01a3" - the server turns that into the tag's
+ * dashboard. Only differing pages are written, so after the first boot this is one read. Pages
+ * are 4 bytes; file-scope variables because there is no spare internal RAM. */
 #define NFC_EE_USER     0x010
-#define NFC_URL_LEN     (sizeof(SHELF_NFC_URL) - 1)
-#define NFC_NDEF_LEN    (NFC_URL_LEN ? NFC_URL_LEN + 8 : 3)
+#define NFC_BASE_LEN    (sizeof(SHELF_NFC_URL_BASE) - 1)
+#define NFC_ID_LEN      4
+#define NFC_URL_LEN     (NFC_BASE_LEN + NFC_ID_LEN)
+#define NFC_NDEF_LEN    (NFC_URL_LEN + 8)
 typedef char nfc_url_fits[(NFC_URL_LEN <= 48) ? 1 : -1];
 
-static const char __code nfc_url[] = SHELF_NFC_URL;
+static const char __code nfc_url_base[] = SHELF_NFC_URL_BASE;
 static uint8_t __xdata nfc_i;
 static uint8_t __xdata nfc_page;
 static uint8_t __xdata nfc_state;   /* 0 ok, 1 written, 2 failed, 3 no Type 2 header */
+static uint16_t __xdata nfc_id;     /* node id stamped into the URL; set in nfc_ndef_sync */
+static uint8_t __xdata nfc_k;       /* scratch: which id hex digit (0 = MSB .. 3 = LSB) */
 
-/* wanted byte nfc_i of the NDEF TLV (bytes past its end: the old content is kept) */
+static uint8_t nfc_hex(uint16_t nib)
+{
+    nib &= 0x0F;
+    return (uint8_t)(nib < 10 ? '0' + nib : 'a' + nib - 10);
+}
+
+/* wanted byte nfc_i of the NDEF TLV (bytes past its end: the old content is kept). The URL
+ * (bytes 7 .. 7+NFC_URL_LEN) is the base, then the node id's 4 hex digits, MSB first. */
 static uint8_t nfc_ndef_byte(void)
 {
     if (nfc_i >= NFC_NDEF_LEN)
         return nfc_buf[nfc_i];
-    if (!NFC_URL_LEN)
-        return nfc_i == 0 ? 0x03 : (nfc_i == 1 ? 0x00 : 0xFE);
-    if (nfc_i >= 7 && nfc_i < 7 + NFC_URL_LEN)
-        return (uint8_t)nfc_url[nfc_i - 7];
+    if (nfc_i >= 7 && nfc_i < 7 + NFC_BASE_LEN)
+        return (uint8_t)nfc_url_base[nfc_i - 7];
+    if (nfc_i >= 7 + NFC_BASE_LEN && nfc_i < 7 + NFC_URL_LEN) {
+        nfc_k = (uint8_t)(nfc_i - 7 - NFC_BASE_LEN);
+        return nfc_hex((uint16_t)(nfc_id >> (12 - 4 * nfc_k)));
+    }
     switch (nfc_i) {
     case 0:  return 0x03;
     case 1:  return (uint8_t)(NFC_URL_LEN + 5);
@@ -288,8 +301,9 @@ static uint8_t nfc_ndef_differs(void)
     return 0;
 }
 
-static void nfc_ndef_sync(void)
+static void nfc_ndef_sync(uint16_t id)
 {
+    nfc_id = id;
     nfc_addr = 0x00C;
     nfc_len = 4;
     nfc_read_block();
@@ -316,14 +330,14 @@ static void nfc_ndef_sync(void)
         nfc_state = 2;
 }
 
-void nfc_cfg_fd(void)
+void nfc_cfg_fd(uint16_t node_id)
 {
     static uint8_t __xdata wrote, ok;
 
     extflash_power_up();
     nfc_bb_init();
 #if SHELF_NFC_NDEF_SYNC
-    nfc_ndef_sync();
+    nfc_ndef_sync(node_id);
     log_puts("nfc ndef ");
     log_puts(nfc_state == 0 ? "ok" : (nfc_state == 1 ? "written" :
              (nfc_state == 2 ? "WRITE FAILED" : "skipped, no type 2 header")));
