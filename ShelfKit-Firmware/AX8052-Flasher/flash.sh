@@ -8,6 +8,8 @@
 #   flash.sh tag   [-p PORT]  flash the tag (bootloader+app) through the ESP32
 #   flash.sh boot  [-p PORT]  flash just the bootloader through the ESP32
 #   flash.sh all   [-p PORT]  esp32, then tag
+#   flash.sh verify [-p PORT] read the bootloader back off the tag, compare it
+#                             to the built image (confirms a flashtag took)
 #   flash.sh embed               only regenerate src/{bootloader,tag}_image.cpp
 #   flash.sh build               only recompile
 #
@@ -25,7 +27,7 @@ ENV="${ESP32_ENV:-esp32-s3-turbo3}"
 PORT="${ESP32_PORT:-}"
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then usage; exit 0; fi
@@ -53,6 +55,13 @@ do_esp32() {
 }
 do_tag()   { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashtag; }
 do_boot()  { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashboot; }
+do_verify() {
+  local port="${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}"
+  local tmp; tmp="$(mktemp -d)"
+  python3 flash.py "$port" read 0xD800 9216 --out "$tmp/tag.bin"
+  python3 tools/verify_region.py "$RELEASE/vusion-full-latest.hex" 0xD800 "$tmp/tag.bin"
+  rm -rf "$tmp"
+}
 
 case "$cmd" in
   esp32)  do_esp32 ;;
@@ -61,5 +70,6 @@ case "$cmd" in
   all)    do_esp32; do_tag ;;
   embed)  embed ;;
   build)  build ;;
+  verify) do_verify ;;
   *)      usage >&2; exit 2 ;;
 esac
