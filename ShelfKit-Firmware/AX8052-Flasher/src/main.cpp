@@ -1199,6 +1199,7 @@ void setup(void) {
   delay(200);
   Serial.printf("AX8052 Flasher build 20261201-flashboot (clock %d ns/half, %d kHz)\n",
                 kClockHalfNs, 500000 / kClockHalfNs);
+  Serial.printf("esp32 md5=%s (OTA build)\n", ESP.getSketchMD5().c_str());
   ax_report_clock();
   print_help();
   print_pins();

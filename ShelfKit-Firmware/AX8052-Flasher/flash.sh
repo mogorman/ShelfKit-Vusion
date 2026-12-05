@@ -5,6 +5,9 @@
 #                             Release hexes, recompile, and program the ESP32
 #                             (default). This is what makes `flashboot`/`flashtag`
 #                             carry the latest firmware.
+#   flash.sh ota   -p HOST    build + update the ESP32 over Wi-Fi (esp32-ota),
+#                             no USB. HOST = the board's IP or mDNS name. Only
+#                             works once the board already runs an OTA build.
 #   flash.sh tag   [-p PORT]  flash the tag (bootloader+app) through the ESP32
 #   flash.sh boot  [-p PORT]  flash just the bootloader through the ESP32
 #   flash.sh all   [-p PORT]  esp32, then tag
@@ -13,9 +16,9 @@
 #   flash.sh embed               only regenerate src/{bootloader,tag}_image.cpp
 #   flash.sh build               only recompile
 #
-#   -p PORT  ESP32 serial port (/dev/ttyACM0 or COM5); default $ESP32_PORT.
-#            esp32 auto-detects when -p is omitted; tag/boot need it.
-#            A bare port as the last arg (flash.sh tag /dev/ttyACM0) also works.
+#   -p PORT  serial port for esp32/tag/boot/verify (default $ESP32_PORT; esp32
+#            auto-detects when omitted); for ota it is the board's Wi-Fi IP or
+#            mDNS name. A bare port/host as the last arg also works.
 #
 # `embed` rewrites committed source; commit the regenerated *_image.cpp when happy.
 set -euo pipefail
@@ -27,7 +30,7 @@ ENV="${ESP32_ENV:-esp32-s3-turbo3}"
 PORT="${ESP32_PORT:-}"
 
 usage() {
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then usage; exit 0; fi
@@ -53,6 +56,11 @@ do_esp32() {
   if [ -n "$PORT" ]; then "$PIO" run -t upload -e "$ENV" --upload-port "$PORT";
   else                    "$PIO" run -t upload -e "$ENV"; fi
 }
+# Update the ESP32 over Wi-Fi (esp32-ota): no USB. -p is a host, not a port.
+do_ota() {
+  local host="${PORT:?OTA host required (-p HOST or \$ESP32_PORT)}"
+  "$PIO" run -e "$ENV" -t upload --upload-protocol esp32-ota --upload-port "$host"
+}
 do_tag()   { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashtag; }
 do_boot()  { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashboot; }
 do_verify() {
@@ -65,6 +73,7 @@ do_verify() {
 
 case "$cmd" in
   esp32)  do_esp32 ;;
+  ota)    do_ota ;;
   tag)    do_tag ;;
   boot)   do_boot ;;
   all)    do_esp32; do_tag ;;

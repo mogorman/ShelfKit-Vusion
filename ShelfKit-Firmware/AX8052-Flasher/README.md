@@ -330,3 +330,16 @@ is running. The clock is self-calibrated against `micros()` at boot, and the
 per-word ack / flash-wait sample windows are trimmed close to the reply length.
 
 Open the console afterwards with DTR and RTS off. The board prints the command list and the GPIO numbers.
+
+## OTA (update the ESP32 without USB)
+
+The build uses the `default` partition table (two OTA slots), so the board's
+built-in OTA server is active. After the first USB flash, update over Wi-Fi:
+
+```
+flash.sh ota 10.0.2.222        # or the board's mDNS name
+```
+
+That is `pio run -t upload --upload-protocol esp32-ota`, no USB and no GUI. The
+boot banner prints `esp32 md5=...`, so you can confirm a new build took. The
+*first* flash must still be over USB (OTA can't enable itself).
