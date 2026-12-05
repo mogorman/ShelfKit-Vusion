@@ -27,3 +27,10 @@ const char* ESP32_NAME = "shelfhub";
 const char* HOST_ADDR = "shelfkit.local";
 const int   HOST_PORT = 8766;
 const char* HUB_TOKEN = "change-me-to-match-SHELFKIT_HUB_TOKEN";
+
+/* ── hub radio backend (first-boot default) ──────────────────────────────────
+ * "tag"    = the AX8052 hub board is the radio; this ESP relays its UART to the
+ *            server (the always-on hub-over-IP bridge).
+ * "cc1101" = this ESP runs the hub itself over a CC1101 module (hub_pins.h).
+ * Change at runtime on the web page ("Radio") or with the serial `radio` command. */
+const char* HUB_RADIO = "tag";

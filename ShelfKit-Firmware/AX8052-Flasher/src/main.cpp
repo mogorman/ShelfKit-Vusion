@@ -60,7 +60,8 @@ static void print_help(void) {
   Serial.println("bridge             transparent console<->UART0 @115200 (hub app), until reboot");
   Serial.println("app                cold-boot the app: BOOT high + reset (bootloader auto-runs), dump @115200");
   Serial.println("net                wifi/ws/ip status (the always-on hub-over-IP bridge)");
-  Serial.println("config             current network settings (ssid/ws host+port/token)");
+  Serial.println("config             current network settings (ssid/ws host+port/token/radio)");
+  Serial.println("radio tag|cc1101   hub backend: tag = relay the AX8052 hub, cc1101 = this ESP is the hub");
   Serial.println("wifi ap | ap       drop to the config AP (web page to set creds)");
   Serial.println("device             reset the hub (comes back up in firmware)");
   Serial.println("boot               enter the hub's serial bootloader (hold BOOT through a reset)");

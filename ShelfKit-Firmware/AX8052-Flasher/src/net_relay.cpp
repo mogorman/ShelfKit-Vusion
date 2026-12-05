@@ -16,6 +16,7 @@
 
 #include "config.h"
 #include "ax_pins.h"
+#include "hub.h"
 
 // ── stored configuration (NVS) ───────────────────────────────────────────────
 struct Cfg {
@@ -26,11 +27,17 @@ struct Cfg {
   char     host[16];    // the ShelfKit server to dial
   uint16_t host_port;
   char     token[65];
+  char     radio[8];    // "tag" or "cc1101"
   uint32_t magic;
 };
-static const uint32_t CFG_MAGIC = 0x53484B31;   // 'SHK1'
+static const uint32_t CFG_MAGIC = 0x53484B32;   // 'SHK2' (bumped: +radio field)
 static Cfg cfg;
 static Preferences prefs;
+
+// The radio the hub uses. "tag" relays the AX8052 hub board's UART (the
+// existing always-on bridge); "cc1101" runs the hub engine here over the
+// CC1101. Selected on the web page / serial console, stored in NVS.
+static bool cc1101Mode() { return cfg.radio[0] && strcmp(cfg.radio, "cc1101") == 0; }
 
 static WebSocketsClient ws;
 static WebServer server(80);
@@ -95,6 +102,7 @@ static void loadCfg() {
   prefs.begin("shk", false);
   memset(&cfg, 0, sizeof cfg);
   if (prefs.getBytes("c", &cfg, sizeof cfg) == sizeof cfg && cfg.magic == CFG_MAGIC) {
+    if (!cfg.radio[0]) snprintf(cfg.radio, sizeof cfg.radio, "%s", HUB_RADIO);
     return;   // prefs stay open for saveCfg()
   }
   // first boot: seed defaults, marked not-yet-configured -> straight into config mode
@@ -105,6 +113,7 @@ static void loadCfg() {
   snprintf(cfg.host,   sizeof cfg.host,   "%s", HOST_ADDR);
   cfg.host_port        = HOST_PORT;
   snprintf(cfg.token,  sizeof cfg.token,  "%s", HUB_TOKEN);
+  snprintf(cfg.radio,  sizeof cfg.radio,  "%s", HUB_RADIO);
   cfg.magic = CFG_MAGIC;
   saveCfg();
 }
@@ -137,6 +146,10 @@ static String page() {
   h += "Server host: <input name=host size=16 value=\"" + String(cfg.host) + "\">";
   h += " Port: <input name=port size=6 value=" + String(cfg.host_port) + "><br>";
   h += "Token: <input name=token size=40 value=\"" + String(cfg.token) + "\"><br>";
+  h += "Radio: <select name=radio>";
+  h += "<option value=tag" + String(strcmp(cfg.radio, "tag") == 0 ? " selected" : "") + ">tag (AX8052 hub UART)</option>";
+  h += "<option value=cc1101" + String(strcmp(cfg.radio, "cc1101") == 0 ? " selected" : "") + ">cc1101</option>";
+  h += "</select> &nbsp; (tag = relay the AX8052 hub; cc1101 = this ESP is the hub)<br>";
   bool onAp = apMode && WiFi.status() != WL_CONNECTED;
   IPAddress shown = onAp ? WiFi.softAPIP() : WiFi.localIP();
   h += "<p>WiFi " + String(WiFi.status() == WL_CONNECTED ? "up" : "down") +
@@ -168,6 +181,11 @@ static void handleConfig() {
   snprintf(cfg.token,  sizeof cfg.token,  "%s", server.arg("token").c_str());
   long port = server.arg("port").toInt();
   cfg.host_port = (uint16_t)(port < 1 ? 1 : port > 65535 ? 65535 : port);
+  String rd = server.arg("radio");
+  if (rd.length() && (rd == "cc1101" || rd == "tag"))
+    snprintf(cfg.radio, sizeof cfg.radio, "%s", rd.c_str());
+  else
+    snprintf(cfg.radio, sizeof cfg.radio, "%s", "tag");
   cfg.magic = CFG_MAGIC;
   saveCfg();
   server.send(200, "text/plain", "Saved. Rebooting...");
@@ -246,7 +264,8 @@ static void onEvent(WStype_t type, uint8_t* payload, size_t length) {
       if (looksLikeControl(payload, length)) {
         applyControl(String((const char*)payload, length));
       } else if (length) {
-        Serial1.write(payload, length);
+        if (cc1101Mode()) hub::feed(payload, length);   // the ESP is the hub
+        else Serial1.write(payload, length);            // relay to the AX8052 hub
       }
       break;
     default:
@@ -269,6 +288,7 @@ static void printNetConfig() {
   Serial.print("ssid=");  Serial.println(cfg.ssid);
   Serial.print("ws=");    Serial.print(cfg.host); Serial.print(':'); Serial.println(cfg.host_port);
   Serial.print("token="); Serial.println(cfg.token);
+  Serial.print("radio="); Serial.println(cfg.radio);
 }
 
 bool net_handle(const char* cmd, const char* arg1) {
@@ -284,6 +304,19 @@ bool net_handle(const char* cmd, const char* arg1) {
   if (strcmp(cmd, "device") == 0) { doDeviceReset();       Serial.println("hub reset (firmware)"); return true; }
   if (strcmp(cmd, "boot") == 0)   { doEnterBootloader();   Serial.println("hub into serial bootloader"); return true; }
   if (strcmp(cmd, "factory") == 0){ Serial.println("factory reset..."); doFactoryReset(); doRestart(); return true; }
+  if (strcmp(cmd, "radio") == 0) {
+    if (arg1 && (strcmp(arg1, "tag") == 0 || strcmp(arg1, "cc1101") == 0)) {
+      snprintf(cfg.radio, sizeof cfg.radio, "%s", arg1);
+      cfg.magic = CFG_MAGIC;
+      saveCfg();
+      Serial.printf("radio -> %s, rebooting...\n", arg1);
+      doRestart();
+    } else {
+      Serial.print("radio="); Serial.println(cfg.radio);
+      Serial.println("radio tag | cc1101   (sets the hub backend, reboots)");
+    }
+    return true;
+  }
   return false;
 }
 
@@ -321,7 +354,12 @@ void net_init(void) {
   server.on("/uartlog", HTTP_GET, []() { server.send(200, "text/plain", uart_log_text()); });
   server.begin();
 
-  Serial.println("net: hub-over-IP bridge up (config page at the LAN IP, or the config AP if Wi-Fi is down)");
+  if (cc1101Mode()) {
+    hub::begin();   // bring up the CC1101 and print the hub banner (pumped to the WS)
+    Serial.println("net: hub-over-IP up, backend=cc1101 (this ESP is the hub)");
+  } else {
+    Serial.println("net: hub-over-IP up, backend=tag (relaying the AX8052 hub UART)");
+  }
 }
 
 void net_loop(void) {
@@ -346,8 +384,17 @@ void net_loop(void) {
   }
   ws.loop();
 
-  // Hub UART -> log (always, for the /uart page) and -> host when the WS is up.
-  if (Serial1.available()) {
+  // Hub output -> log (always, for the /uart page) and -> host when the WS is up.
+  // cc1101: the ESP runs the hub engine; tag: the AX8052 hub's UART is the source.
+  if (cc1101Mode()) {
+    hub::loopStep();
+    uint8_t buf[256];
+    size_t got = hub::take(buf, sizeof buf);
+    if (got) {
+      uart_log_push(buf, (int)got);
+      if (wsConnected) ws.sendBIN(buf, got);
+    }
+  } else if (Serial1.available()) {
     uint8_t buf[256];
     int avail = Serial1.available();
     int n = avail > (int)sizeof(buf) ? (int)sizeof(buf) : avail;

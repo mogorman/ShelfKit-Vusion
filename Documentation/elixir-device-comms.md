@@ -430,7 +430,10 @@ for the `0x02` first byte and the 0xA7F0 limit (§3.3).
 Source: `ws_bridge.py`, `wsproto.py`, `ShelfKit-Firmware/Hub-IP/src/main.cpp`.
 
 An ESP32 sits between the hub's UART and the host, so the hub needs no cable.
-The **host runs the WebSocket server**; the ESP32 dials in.
+The **host runs the WebSocket server**; the ESP32 dials in. The ESP32 can also
+*be* the hub — running the hub engine itself over a CC1101 radio and talking to
+the tags directly (`radio=cc1101`); the transport below is the same in both
+backends, and the hub-side protocol is in [hub-protocol.md](hub-protocol.md).
 
 - The host listens on the URL's `host:port` (default port **8766** when
   absent). The ESP32 connects to `/?token=<token>`; if the host has
