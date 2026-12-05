@@ -564,6 +564,9 @@ body.inspecting main { padding-right: calc(var(--inspector-w) + var(--gutter)); 
 }
 .thumb-img.blank { background: var(--glass); }
 .thumb-name { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.imgchk { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; letter-spacing: .03em; margin-top: 3px; color: var(--ink-2); }
+.imgchk.bad { color: var(--red); font-weight: 600; }
+#fleet-rows tr.stale td:first-child { box-shadow: inset 4px 0 0 var(--red); }
 .id-link {
   display: inline-flex;
   min-height: 0;

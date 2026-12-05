@@ -99,6 +99,13 @@ static void arm_poll(uint32_t seconds) __reentrant
     wtimer0_addrelative(&poll_timer);
 }
 
+/* Exposed to img_rx.c (see img_rx.h): the panel just finished a refresh, so check in
+ * promptly and report the new image checksum rather than waiting for the idle check-in. */
+void tag_poll_soon(uint32_t seconds) __reentrant
+{
+    arm_poll(seconds);
+}
+
 /* How long to wait before the next check-in, from the last result. */
 static uint32_t next_interval(void) __reentrant
 {

@@ -560,17 +560,16 @@ function hubPane() {
 }
 
 // ── shared tag parts ───────────────────────────────────────────────────────
-/* [text, isBad] for the inspector: does the tag's glass match what we last pushed? */
+/* [text, isBad] for the inspector: does the tag's glass match what we last pushed?
+   Always shows both checksums: what we sent (intended) and what the tag last
+   reported back (announced). "—" = that side is unknown (we never pushed, or the
+   tag has not polled since). */
 function imageSync(row) {
   const img = row.img;
   if (!img) return ["old firmware", false];
-  if (img.match === true) return ["matches last push", false];
-  if (img.match === false) {
-    const a = img.announced != null ? img.announced.toString(16).padStart(4, "0") : "?";
-    const i = img.intended != null ? img.intended.toString(16).padStart(4, "0") : "?";
-    return [`stale: showing ${a}, sent ${i}`, true];
-  }
-  return ["no checksum yet", false];
+  const hex = (v) => v != null ? v.toString(16).padStart(4, "0") : "—";
+  if (img.match === true) return [`in sync ${hex(img.intended)}`, false];
+  return [`sent ${hex(img.intended)}, tag ${hex(img.announced)}`, img.match === false];
 }
 
 function statusWord(row) {
@@ -1224,6 +1223,8 @@ function createFleetRow(row) {
   const content = el("td");
   const thumb = el("div", "thumb");
   content.append(thumb);
+  const imgchk = el("div", "imgchk");
+  content.append(imgchk);
   const shelf = el("td", "dim");
 
   tr.append(pick, idCell, alias, statusCell, heard, batteryCell, content, shelf);
@@ -1231,14 +1232,15 @@ function createFleetRow(row) {
     if (event.target.closest("input")) return;
     openInspector(row.hex);
   });
-  tr._parts = { box, alias, mark, word, heard, battery, thumb, shelf };
+  tr._parts = { box, alias, mark, word, heard, battery, thumb, shelf, imgchk };
   return tr;
 }
 
 function updateFleetRow(tr, row) {
   const parts = tr._parts;
-  setClass(tr, [picked.has(row.hex) ? "picked" : "", inspected === row.hex ? "open" : ""]
-    .filter(Boolean).join(" "));
+  const stale = row.img && row.img.match === false;
+  setClass(tr, [picked.has(row.hex) ? "picked" : "", inspected === row.hex ? "open" : "",
+                stale ? "stale" : ""].filter(Boolean).join(" "));
   parts.box.checked = picked.has(row.hex);
   setClass(parts.alias, row.alias ? "" : "dim");
   setText(parts.alias, row.alias || "No alias");
@@ -1247,6 +1249,24 @@ function updateFleetRow(tr, row) {
   setText(parts.word, row.failed ? row.reason : statusWord(row));
   setText(parts.heard, heardText(row));
   paintBattery(parts.battery, row);
+
+  const img = row.img;
+  if (img && img.intended != null) {
+    const shown = hex4(img.intended);
+    const tagShown = stale && img.announced != null ? hex4(img.announced) : null;
+    setClass(parts.imgchk, `imgchk${stale ? " bad" : ""}`);
+    parts.imgchk.textContent = tagShown
+      ? `chk ${shown} · tag ${tagShown}`
+      : `chk ${shown}`;
+    parts.imgchk.title = tagShown
+      ? `We sent ${shown}; the tag reports ${tagShown} - it is out of date.`
+      : stale ? "We sent an image the tag has not confirmed yet."
+      : `Confirmed by the tag (${shown}).`;
+  } else {
+    setClass(parts.imgchk, "imgchk");
+    parts.imgchk.textContent = "";
+    parts.imgchk.title = "";
+  }
 
   const thumbUrl = row.push?.thumb || "";
   const signature = `${thumbUrl}|${row.push?.name || ""}`;

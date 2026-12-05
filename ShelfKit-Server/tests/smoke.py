@@ -402,6 +402,59 @@ def main() -> int:
               plane == 1 and bytes(band) == want1, len(band))
         check("the rows push is far smaller than a full one",
               3 < len(wframes) < RAW_IMAGE_FRAMES // 4, len(wframes))
+
+        # drift detection: the tag reports the image checksum in its polls, the server
+        # flags a mismatch (stale) and clears it once the reported value matches
+        info = app.state()["tag_info"]["256"]["img"]
+        check("a push records the intended checksum", info["intended"] is not None, info)
+        intended = info["intended"]
+
+        def reported_imgchk(timeout: float = 5.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                val = app.state()["tag_info"]["256"]["img"]["announced"]
+                if val is not None:
+                    return val
+                time.sleep(0.1)
+            return None
+
+        PORTS["SMOKE1"].feed("POLL src=0100 seq=40 rssi=-30 up=20s att=1 hubrssi=-33 vdd=0300 imgchk=dead\r\n")
+        reported_imgchk()      # let the read thread apply it
+        stale = app.state()["tag_info"]["256"]["img"]
+        check("a mismatching reported checksum is flagged stale",
+              stale["announced"] == 0xDEAD and stale["match"] is False, stale)
+        PORTS["SMOKE1"].feed(f"POLL src=0100 seq=41 rssi=-30 up=21s att=1 hubrssi=-33 vdd=0300 imgchk={intended:04x}\r\n")
+        for _ in range(50):
+            if app.state()["tag_info"]["256"]["img"]["announced"] == intended:
+                break
+            time.sleep(0.1)
+        insync = app.state()["tag_info"]["256"]["img"]
+        check("a matching reported checksum clears the flag",
+              insync["announced"] == intended and insync["match"] is True, insync)
+
+        # drift re-push: once the refresh has had time to settle, a tag reporting a
+        # checksum that differs from what we sent is re-queued automatically. Backdate
+        # the push so the DRIFT_GRACE_S window is long past.
+        app.tag_intended[0x0100]["at"] = time.time() - 3600
+        PORTS["SMOKE1"].feed(
+            "POLL src=0100 seq=42 rssi=-30 up=22s att=1 hubrssi=-33 vdd=0300 imgchk=beef\r\n")
+        drifted = False
+        for _ in range(50):
+            if any(j["kind"] == "image" and j["params"].get("source") == "drift"
+                   for j in app.queue):
+                drifted = True
+                break
+            time.sleep(0.1)
+        check("a drift is re-queued once the refresh has settled", drifted,
+              [j["label"] for j in app.queue])
+        check("the state still exposes both checksums for the display",
+              app.state()["tag_info"]["256"]["img"]["intended"] is not None
+              and app.state()["tag_info"]["256"]["img"]["announced"] == 0xBEEF,
+              app.state()["tag_info"]["256"]["img"])
+        app.cancel_queue()                       # drop the re-push before the next test
+        app.tag_imgchk[0x0100] = intended        # back to in sync for the later tests
+        app.tag_drift_tries.pop(0x0100, None)
+
         bad = post("/api/send", {"addr": 0x0100, "rows": "290:20"})["result"]
         check("a band off the panel is refused at click time",
               bad.get("ok") is False and "do not fit" in (bad.get("error") or ""), bad)

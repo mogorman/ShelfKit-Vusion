@@ -19,6 +19,7 @@
 #include "pwr.h"
 #include "shelfhw.h"
 #include "shelfmsg.h"
+#include "shelf_config.h"
 #include "spi.h"
 #include "img_rx.h"
 #include "eco_rx.h"
@@ -280,10 +281,13 @@ static void refresh_done(uint8_t st)
         panel_off();
         img_chk = img_chk_new;     /* only a clean refresh counts as "showing this" */
     }
-    /* which path the last refresh took, for the radio (the time stays in the log).
-     * Reported on the next check-in, not a dedicated poll: keeps this small. */
+    /* which path the last refresh took, for the radio (the time stays in the log). */
     img_res_busy = (uint8_t)((st & 0x03) | (win_fast ? 0x08 : 0));
     img_result = 1;
+    /* the refresh is over: check in promptly so the new checksum reaches the hub
+     * instead of waiting out the next idle check-in. Reported whether or not the
+     * glass actually changed - the server tells a clean refresh from a drift. */
+    tag_poll_soon(SHELF_POLL_ACK_S);
 }
 
 static void refresh_cb(struct wtimer_desc __xdata *desc)

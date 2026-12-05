@@ -12,6 +12,7 @@ client can ask for "everything after N" instead of re-reading the whole log. A
 from __future__ import annotations
 
 import itertools
+import json
 import re
 import threading
 import time
@@ -44,6 +45,13 @@ RE_WIPED = re.compile(r"factory reset")
 FLASH_ERASE_SETTLE_S = 0.6
 # How long to wait for the tag's own log line after an identity frame
 ID_CONFIRM_S = 6.0
+# After we push a frame, the tag needs a moment to refresh the panel before the new
+# checksum is committed (and reported). We only treat a mismatch as drift once this
+# has elapsed, so we never re-push while the tag's own refresh is still in flight.
+DRIFT_GRACE_S = 60.0
+# How many times we auto re-push a drifting tag before giving up and leaving the drift
+# visible for a human (a dead panel would otherwise be re-pushed every poll forever).
+DRIFT_MAX_RETRIES = 3
 # A flash read-back page: the tag streams it in ~26-byte frames
 DUMP_PAGE_TIMEOUT_S = 12.0
 DUMP_MAX = 0x10000
@@ -222,9 +230,14 @@ class App:
         self.tag_push: dict[int, tuple[str, float, str | None]] = {}
         # addr -> CRC-16 the tag reports its glass is showing (from its polls; 0 = none yet)
         self.tag_imgchk: dict[int, int] = {}
-        # addr -> CRC-16 of the image we last pushed to it (the "intended" display). A tag
-        # whose announced checksum differs from this is stale and needs a re-push.
-        self.tag_intended: dict[int, int] = {}
+        # addr -> the frame we last pushed: {crc, path, fit, dither, rows, mode, at}. A tag
+        # whose announced checksum (tag_imgchk) differs from crc is drifting; once the
+        # refresh has settled (DRIFT_GRACE_S) the same image is re-queued so the glass
+        # recovers on its own. Persisted (intended_crc/intended_src) so it survives a
+        # restart.
+        self.tag_intended: dict[int, dict] = {}
+        # addr -> how many drift re-pushes we have fired at it since the last user push
+        self.tag_drift_tries: dict[int, int] = {}
         # Editable per tag: alias, notes, and fleet-map position
         self.tag_meta: dict[int, dict] = {}
         self.send_to: int | None = None
@@ -322,6 +335,17 @@ class App:
                     float(row["push_at"] or 0),
                     row["push_key"],
                 )
+            if row.get("intended_crc") is not None:
+                src = {}
+                if row.get("intended_src"):
+                    try:
+                        src = json.loads(row["intended_src"])
+                    except ValueError:
+                        src = {}
+                # a fresh grace window: the tag may still be mid-refresh from before the
+                # restart, so don't act on a mismatch until it has had time to settle
+                self.tag_intended[addr] = {"crc": int(row["intended_crc"]),
+                                           **src, "at": time.time()}
             self.tag_meta[addr] = {
                 "alias": row["alias"],
                 "notes": row["notes"],
@@ -689,6 +713,7 @@ class App:
             # the tag is listening right now: hand it its next queued command
             self._pump_queue(counted)
             self._rearm_pending(only=counted)   # a second command for it is still waiting
+            self._drift_check(counted)          # its checksum drifted: re-push the frame
         if hub_booted:
             self._rearm_pending()               # a reset hub forgot every pre-arm
         if event is not None:
@@ -758,7 +783,8 @@ class App:
                 push = self.tag_push.get(addr)
                 meta = self.tag_meta.get(addr) or {}
                 announced = self.tag_imgchk.get(addr)
-                intended = self.tag_intended.get(addr)
+                intended_rec = self.tag_intended.get(addr)
+                intended = intended_rec["crc"] if intended_rec else None
                 detail[str(addr)] = {
                     "count": count,
                     "seen": round(now - self.tag_seen.get(addr, now), 1),
@@ -2032,6 +2058,9 @@ class App:
                         params.get("path"), fit, dither, rows,
                         prev[0] if rows else None, mode or "auto")
                     params["img_crc"] = crc
+                    # effective options, so a drift re-push re-renders the identical frame
+                    params["fit"] = fit
+                    params["dither"] = dither
                     params["staged"] = (frames, rendered.key)
                     params["staged_note"] = (
                         f"{rendered.source[0]}x{rendered.source[1]}"
@@ -2252,6 +2281,47 @@ class App:
         threading.Thread(target=self._run_job, args=(job,),
                          name=f"job-{job['id']}", daemon=True).start()
 
+    def _drift_check(self, addr: int) -> None:
+        """The tag just polled with its glass checksum. If it differs from the frame we
+        last pushed, and that push's refresh has had time to settle, re-queue the same
+        image so the glass recovers on its own. Never while a transfer is in flight (that
+        would race the tag's own refresh and loop), never while an image for this tag is
+        already queued, and at most DRIFT_MAX_RETRIES times before we stop and leave the
+        drift visible for a human."""
+        with self.lock:
+            if self.sending:
+                return
+            rec = self.tag_intended.get(addr)
+            announced = self.tag_imgchk.get(addr)
+            if rec is None or announced is None:
+                return
+            if announced == rec["crc"]:
+                self.tag_drift_tries.pop(addr, None)   # back in sync: fresh start
+                return
+            if time.time() - rec["at"] < DRIFT_GRACE_S:
+                return
+            if self.tag_drift_tries.get(addr, 0) >= DRIFT_MAX_RETRIES:
+                return
+            if any(j["addr"] == addr and j["kind"] == "image"
+                   and j["state"] in ("pending", "running") for j in self.queue):
+                return
+            self.tag_drift_tries[addr] = self.tag_drift_tries.get(addr, 0) + 1
+            src = {k: rec.get(k) for k in ("path", "fit", "dither", "rows", "mode")}
+            crc = rec["crc"]
+        if not src.get("path"):
+            return
+        self.note(self.hub_key(), f"# {addr:04X} glass drift: shows {announced:04x}, "
+                                  f"expected {crc:04x} - re-pushing")
+        self.enqueue("image", addr, f"re-push {Path(src['path']).name}", **src,
+                     source="drift")
+
+    def _record_intended(self, addr: int, rec: dict) -> None:
+        """Persist the intended frame so it (and the drift re-push) survive a restart."""
+        if self.store is not None:
+            self.store.record_intended(f"{addr:04X}", rec["crc"],
+                                       {k: rec.get(k) for k in ("path", "fit", "dither",
+                                                                "rows", "mode")})
+
     def _wait_transfer(self, timeout: float = 300.0) -> bool | None:
         """Wait for a threaded action to finish; None when it never did."""
         end = time.time() + timeout
@@ -2329,8 +2399,20 @@ class App:
             job["state"] = "done" if ok else "failed"
             job["error"] = None if ok else error
             if ok and params.get("img_crc") is not None:
-                # what this tag should be showing now; its next poll reports what it IS
-                self.tag_intended[addr] = params["img_crc"]
+                # what this tag should be showing now; its next poll reports what it IS.
+                # Keep enough to re-render the identical frame on a drift re-push.
+                self.tag_intended[addr] = {
+                    "crc": params["img_crc"],
+                    "path": params.get("path"),
+                    "fit": params.get("fit"),
+                    "dither": params.get("dither"),
+                    "rows": params.get("rows"),
+                    "mode": params.get("mode"),
+                    "at": time.time(),
+                }
+                self._record_intended(addr, self.tag_intended[addr])
+                if params.get("source") != "drift":
+                    self.tag_drift_tries.pop(addr, None)   # a user push: fresh retry budget
             self.status = (f"{job['label']} delivered to {addr:04X}" if ok
                            else f"{job['label']} failed: {error}")
         self._event("ok" if ok else "fail", f"{addr:04X}", job["label"])

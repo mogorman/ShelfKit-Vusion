@@ -42,4 +42,8 @@ uint16_t img_rx_chk(void);
 /* Implemented in main.c: park the radio (deep sleep) and cancel the listen window. */
 void tag_radio_park(void);
 
+/* Implemented in main.c: arm a check-in `seconds` from now. img_rx.c calls this right
+ * after a refresh so the new image checksum reaches the hub promptly. */
+void tag_poll_soon(uint32_t seconds);
+
 #endif /* IMG_RX_H */

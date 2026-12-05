@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MAX_EVENTS = 5000      # keep the newest N; the Logs screen never shows more
 MAX_BITMAPS = 64       # content store ceiling (each row ~15 KB of blobs)
 
@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS tags (
     avg_ua      INTEGER,               -- average current since the tag's boot
     life_days   INTEGER,               -- estimated battery life from that
     fw_at       REAL,                  -- when that report arrived
+    intended_crc INTEGER,              -- CRC-16 of the frame we last pushed (NULL = none)
+    intended_src TEXT,                 -- JSON {path,fit,dither,rows,mode} to re-render it
     created_at  REAL NOT NULL
 );
 
@@ -136,6 +138,11 @@ class Store:
                                "life_days INTEGER", "fw_at REAL"):
                     self._db.execute(f"ALTER TABLE tags ADD COLUMN {column}")
             self._db.executescript(_SCHEMA)     # IF NOT EXISTS: adds voltage, power_runs
+            # v6: the intended frame, so a drift re-push survives a restart
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(tags)")}
+            for column in ("intended_crc INTEGER", "intended_src TEXT"):
+                if column.split()[0] not in cols:
+                    self._db.execute(f"ALTER TABLE tags ADD COLUMN {column}")
         self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         self._db.commit()
 
@@ -219,6 +226,16 @@ class Store:
             self._db.execute(
                 "UPDATE tags SET fw_version=?, fw_build=?, avg_ua=?, life_days=?, fw_at=? "
                 "WHERE hex_id=?", (version, build, avg_ua, life_days, when, hex_id))
+            self._db.commit()
+
+    def record_intended(self, hex_id: str, crc: int, src: dict) -> None:
+        """What the tag should be showing: the frame's CRC and the options to re-render
+        it, so a drift re-push still works after a restart."""
+        with self._lock:
+            self._ensure_tag(hex_id, time.time())
+            self._db.execute(
+                "UPDATE tags SET intended_crc=?, intended_src=? WHERE hex_id=?",
+                (crc, json.dumps(src), hex_id))
             self._db.commit()
 
     def update_tag(self, hex_id: str, **fields) -> dict | None:

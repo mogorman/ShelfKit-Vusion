@@ -125,6 +125,10 @@
 #define SHELF_POLL_COOLDOWN_S     180    /* first quiet polls after data ... */
 #define SHELF_COOLDOWN_POLLS      3      /* ... this many of them ... */
 #define SHELF_POLL_IDLE_S         300    /* ... then the idle rate */
+/* After a refresh finishes, poll this soon so the new image checksum (and the one-shot
+ * refresh outcome) reach the hub promptly, instead of waiting out the next idle check-in.
+ * The radio is asleep here, so this also gives the wake-up some margin. */
+#define SHELF_POLL_ACK_S          5
 
 /* The tag is not wired to a serial adapter in service, so it prints nothing: SHELF_LOG_MUTE 1
  * (the default) starts the UART as usual and drops every character at once. That saves the
