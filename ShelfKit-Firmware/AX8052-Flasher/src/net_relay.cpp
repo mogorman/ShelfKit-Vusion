@@ -111,8 +111,8 @@ static void loadCfg() {
 
 // ── network ──────────────────────────────────────────────────────────────────
 static void connectWifi() {
+  if (cfg.name[0]) WiFi.setHostname(cfg.name);   // must precede mode(): applied at the STA transition
   WiFi.mode(WIFI_STA);
-  if (cfg.name[0]) WiFi.setHostname(cfg.name);   // DHCP hostname, not just mDNS
   WiFi.begin(cfg.ssid, cfg.pass);
 }
 
