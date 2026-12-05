@@ -112,6 +112,7 @@ static void loadCfg() {
 // ── network ──────────────────────────────────────────────────────────────────
 static void connectWifi() {
   WiFi.mode(WIFI_STA);
+  if (cfg.name[0]) WiFi.setHostname(cfg.name);   // DHCP hostname, not just mDNS
   WiFi.begin(cfg.ssid, cfg.pass);
 }
 
