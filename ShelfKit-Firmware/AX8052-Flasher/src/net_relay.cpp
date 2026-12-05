@@ -12,6 +12,7 @@
 #include <WebServer.h>
 #include <Preferences.h>
 #include <WebSocketsClient.h>
+#include <ESPmDNS.h>
 
 #include "config.h"
 #include "ax_pins.h"
@@ -19,9 +20,10 @@
 // ── stored configuration (NVS) ───────────────────────────────────────────────
 struct Cfg {
   uint8_t  configured;  // 1 = set up; 0 = present the config AP (config mode)
+  char     name[16];    // this device's mDNS name -> http://<name>.local/
   char     ssid[33];
   char     pass[65];
-  char     host[16];
+  char     host[16];    // the ShelfKit server to dial
   uint16_t host_port;
   char     token[65];
   uint32_t magic;
@@ -35,6 +37,51 @@ static WebServer server(80);
 static bool wsConnected = false;
 static bool apMode = false;
 static uint32_t lastWifi = 0, lastWs = 0, lastAp = 0;
+
+// Rolling log of the hub's UART bytes, for the /uart debug page. Filled always
+// (even when the WS is down) so you can confirm the ESP32 is seeing the hub.
+// All access is from the single loop task (push in net_loop, read in the web
+// handler), so no locking is needed.
+static uint8_t  g_uart_log[2048];
+static uint16_t g_uart_log_len = 0;
+static void uart_log_push(const uint8_t* p, int n) {
+  if (n <= 0) return;
+  if (n >= (int)sizeof g_uart_log) {            // new data alone fills the buffer
+    memcpy(g_uart_log, p + n - sizeof g_uart_log, sizeof g_uart_log);
+    g_uart_log_len = sizeof g_uart_log;
+    return;
+  }
+  uint16_t keep = (uint16_t)(sizeof g_uart_log - n);   // bytes of the old tail to keep
+  if (g_uart_log_len < keep) keep = g_uart_log_len;    // (buffer not full yet)
+  memmove(g_uart_log, g_uart_log + (g_uart_log_len - keep), keep);
+  memcpy(g_uart_log + keep, p, n);
+  g_uart_log_len = (uint16_t)(keep + n);
+}
+
+static String uart_log_text() {
+  String s;
+  s.reserve(g_uart_log_len + 48);
+  s += String(g_uart_log_len) + " bytes captured from hub UART (GPIO " +
+       String(kPinUartRxd) + " rx / " + String(kPinUartTxd) + " tx):\n";
+  for (uint16_t i = 0; i < g_uart_log_len; i++) {
+    uint8_t c = g_uart_log[i];
+    s += (c >= 32 && c < 127) ? (char)c : '.';
+  }
+  return s;
+}
+
+static void serve_uart_page() {
+  const char* html =
+    "<html><head><meta charset=utf-8><title>hub UART</title>"
+    "<meta name=viewport content='width=device-width'></head>"
+    "<body style='margin:0;background:#111;color:#8f8;font-family:monospace'>"
+    "<h3 style='padding:8px'>hub UART</h3>"
+    "<pre id=c style='background:#000;margin:0;padding:10px;height:80vh;white-space:pre-wrap;word-break:break-all'></pre>"
+    "<script>async function p(){try{const r=await fetch('/uartlog');const e=document.getElementById('c');"
+    "e.textContent=await r.text();e.scrollTop=e.scrollHeight;}catch(e){}}"
+    "setInterval(p,500);p();</script></body></html>";
+  server.send(200, "text/html", html);
+}
 
 // Active-low control lines, matching the flasher's boot dance (BOOT low over a
 // reset pulse enters the hub's serial bootloader; nRST low resets).
@@ -52,6 +99,7 @@ static void loadCfg() {
   }
   // first boot: seed defaults, marked not-yet-configured -> straight into config mode
   cfg.configured = 0;
+  snprintf(cfg.name,   sizeof cfg.name,   "%s", ESP32_NAME);
   snprintf(cfg.ssid,   sizeof cfg.ssid,   "%s", WIFI_SSID);
   snprintf(cfg.pass,   sizeof cfg.pass,   "%s", WIFI_PASS);
   snprintf(cfg.host,   sizeof cfg.host,   "%s", HOST_ADDR);
@@ -77,13 +125,15 @@ static void startAp() {
 // ── config web page ──────────────────────────────────────────────────────────
 static String page() {
   String h;
-  h.reserve(700);
+  h.reserve(900);
   h += "<html><head><meta charset=utf-8><title>ShelfKit hub</title></head><body>";
   h += "<h2>ShelfKit hub</h2>";
   h += "<form method=post action=/config>";
   h += "SSID: <input name=ssid size=24 value=\"" + String(cfg.ssid) + "\">";
   h += " Password: <input name=pass type=password size=24 value=\"" + String(cfg.pass) + "\"><br>";
-  h += "WS host: <input name=host size=16 value=\"" + String(cfg.host) + "\">";
+  h += "Device name: <input name=name size=16 maxlength=15 value=\"" + String(cfg.name) + "\">";
+  h += " (this ESP, at http://<name>.local/)<br>";
+  h += "Server host: <input name=host size=16 value=\"" + String(cfg.host) + "\">";
   h += " Port: <input name=port size=6 value=" + String(cfg.host_port) + "><br>";
   h += "Token: <input name=token size=40 value=\"" + String(cfg.token) + "\"><br>";
   bool onAp = apMode && WiFi.status() != WL_CONNECTED;
@@ -91,7 +141,10 @@ static String page() {
   h += "<p>WiFi " + String(WiFi.status() == WL_CONNECTED ? "up" : "down") +
        " &middot; WS " + String(wsConnected ? "up" : "down") +
        " &middot; " + (onAp ? "config AP: " : "IP: ") +
-       String(shown) + "</p>";
+       shown.toString() +
+       (cfg.name[0] ? " &middot; this ESP: http://" + String(cfg.name) + ".local/" : "") +
+       "</p>";
+  h += "<p><a href=/uart>live hub UART console &rarr;</a></p>";
   h += "<p><input type=submit value=Save + reboot></form>";
   h += "<p><form method=post action=/reboot style=display:inline>"
        "<input type=submit value=Reboot module></form> ";
@@ -106,6 +159,8 @@ static String page() {
 
 static void handleConfig() {
   cfg.configured = 1;
+  String nm = server.arg("name");
+  snprintf(cfg.name,   sizeof cfg.name,   "%s", nm.length() ? nm.c_str() : ESP32_NAME);
   snprintf(cfg.ssid,   sizeof cfg.ssid,   "%s", server.arg("ssid").c_str());
   snprintf(cfg.pass,   sizeof cfg.pass,   "%s", server.arg("pass").c_str());
   snprintf(cfg.host,   sizeof cfg.host,   "%s", server.arg("host").c_str());
@@ -205,10 +260,11 @@ static void printNetStatus() {
   Serial.print("wifi=");   Serial.print(WiFi.status() == WL_CONNECTED ? "up" : "down");
   Serial.print(" ws=");    Serial.print(wsConnected ? "up" : "down");
   Serial.print(" ");       Serial.print(onAp ? "config AP " : "ip ");
-  Serial.println(String(shown));
+  Serial.println(shown.toString());
 }
 
 static void printNetConfig() {
+  Serial.print("name=");  Serial.println(cfg.name);
   Serial.print("ssid=");  Serial.println(cfg.ssid);
   Serial.print("ws=");    Serial.print(cfg.host); Serial.print(':'); Serial.println(cfg.host_port);
   Serial.print("token="); Serial.println(cfg.token);
@@ -246,6 +302,13 @@ void net_init(void) {
     startAp();                  // first boot / no creds: present the portal right away
   }
 
+  // Advertise this ESP as <name>.local so the web page is reachable at
+  // http://<name>.local/ without needing to know its IP.
+  if (cfg.name[0]) {
+    MDNS.begin(cfg.name);
+    MDNS.addService("http", "tcp", 80);
+  }
+
   Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
 
   server.on("/", HTTP_GET, []() { server.send(200, "text/html", page()); });
@@ -253,6 +316,8 @@ void net_init(void) {
   server.on("/reboot", HTTP_POST, webReboot);
   server.on("/device-reset", HTTP_POST, webDeviceReset);
   server.on("/factory-reset", HTTP_POST, webFactoryReset);
+  server.on("/uart", HTTP_GET, serve_uart_page);
+  server.on("/uartlog", HTTP_GET, []() { server.send(200, "text/plain", uart_log_text()); });
   server.begin();
 
   Serial.println("net: hub-over-IP bridge up (config page at the LAN IP, or the config AP if Wi-Fi is down)");
@@ -280,13 +345,16 @@ void net_loop(void) {
   }
   ws.loop();
 
-  // Hub -> host: forward whatever UART1 has as one binary frame.
-  if (wsConnected && Serial1.available()) {
+  // Hub UART -> log (always, for the /uart page) and -> host when the WS is up.
+  if (Serial1.available()) {
     uint8_t buf[256];
     int avail = Serial1.available();
     int n = avail > (int)sizeof(buf) ? (int)sizeof(buf) : avail;
     int got = Serial1.readBytes(buf, n);
-    if (got > 0) ws.sendBIN(buf, got);
+    if (got > 0) {
+      uart_log_push(buf, got);
+      if (wsConnected) ws.sendBIN(buf, got);
+    }
   }
   delay(1);   // yield so the Wi-Fi / WS tasks keep scheduling (the flasher loop was a tight spin)
 }

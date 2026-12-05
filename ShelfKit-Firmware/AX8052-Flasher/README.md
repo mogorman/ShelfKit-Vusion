@@ -211,9 +211,26 @@ The console prints the raw byte, and for a normal command it also prints whether
 
 ## Hub over IP (always-on WebSocket relay)
 
-The same ESP32 also runs a hub-over-IP bridge next to the flasher console, in every build. From boot it brings the network up: when it has stored Wi-Fi creds it joins them and dials the ShelfKit host's WebSocket (the hub's UART0 is pumped to the host as binary frames, and short JSON control frames drive BOOT/RESET and the UART baud so the host can flash the hub over IP too). When it has no creds yet -- first boot, or after `factory` -- it instead starts an open config access point named `ShelfKit-hub-<port>`; join it and open `http://192.168.4.1/` to set the Wi-Fi SSID + password and the host (WS host + port) + token, then Save + reboot. The config page stays reachable at the LAN IP later, and reappears as the AP if Wi-Fi is ever unreachable.
+The same ESP32 also runs a hub-over-IP bridge next to the flasher console, in every build. From boot it brings the network up: when it has stored Wi-Fi creds it joins them and dials the ShelfKit server's WebSocket (the hub's UART0 is pumped to the server as binary frames, and short JSON control frames drive BOOT/RESET and the UART baud so the server can flash the hub over IP too). When it has no creds yet -- first boot, or after `factory` -- it instead starts an open config access point named `ShelfKit-hub-<port>`; join it and open `http://192.168.4.1/` to set the device name, the Wi-Fi SSID + password, and the server (host + port) + token, then Save + reboot.
 
-Everything is set at runtime on that page -- no re-flash. The first-boot defaults and the host token are in `include/config.h` (`WIFI_SSID`, `WIFI_PASS`, `HOST_ADDR`, `HOST_PORT`, `HUB_TOKEN`; the token should match the host's `SHELFKIT_HUB_TOKEN`).
+Two names, don't confuse them:
+
+- **Device name** (default `shelfhub`) is the ESP32's *own* mDNS name -- its page is reachable at `http://shelfhub.local/` (or the LAN IP / AP) without knowing its address. Change it if you run more than one ESP.
+- **Server host** (default `shelfkit.local`) is where the ESP32 *dials* -- your ShelfKit server. Advertise it on the server, e.g. with avahi:
+
+```
+avahi-service - - <<'EOF'
+<?xml version="1.0"?>
+<group>
+  <name>shelfkit.local</name>
+  <service><type>_shelfkit._tcp</type><port>8766</port></service>
+</group>
+EOF
+```
+
+(a plain IP works for either; the ESP32 resolves `.local` over the LAN on its own.)
+
+Everything is set at runtime on that page -- no re-flash. The first-boot defaults are in `include/config.h`: `ESP32_NAME` (this device), `WIFI_SSID`/`WIFI_PASS`, and the server `HOST_ADDR`/`HOST_PORT`/`HUB_TOKEN` (the token should match the server's `SHELFKIT_HUB_TOKEN`).
 
 The network commands live on the same serial console as the flasher:
 
