@@ -1,0 +1,10 @@
+App(
+    appid="shelfkit",
+    name="ShelfKit",
+    apptype=FlipperAppType.EXTERNAL,
+    targets=["f7"],
+    entry_point="shelfkit",
+    sources=["*.c"],
+    requires=["gui"],
+    stack_size=4 * 1024,
+)

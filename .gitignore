@@ -28,10 +28,18 @@ __pycache__/
 # ShelfKit-Server state: the SQLite database plus its WAL sidecars
 ShelfKit-Server/data/
 
+# Local server config (serial ports, etc.) read by run-server.sh
+ShelfKit-Server/.env
+
 # Ready-to-flash HEX files from ShelfKit-Firmware/Tooling/build-all.py
 Release/
 Shakedown/
 dump.hex
+
+# ShelfKit-Flipper build artifacts (ufbt output + generated protobuf + IDE files)
+ShelfKit-Flipper/dist/
+ShelfKit-Flipper/vendor/
+ShelfKit-Flipper/.vscode/
 
 # Per-build state that build-all.py rewrites every run; keeping it tracked made
 # local builds collide with pulls, so it is regenerated locally instead
