@@ -33,4 +33,8 @@ const char* HUB_TOKEN = "change-me-to-match-SHELFKIT_HUB_TOKEN";
  *            server (the always-on hub-over-IP bridge).
  * "cc1101" = this ESP runs the hub itself over a CC1101 module (hub_pins.h).
  * Change at runtime on the web page ("Radio") or with the serial `radio` command. */
+#ifdef BOARD_T_EMBED
+const char* HUB_RADIO = "cc1101";   // the T-Embed is the hub
+#else
 const char* HUB_RADIO = "tag";
+#endif

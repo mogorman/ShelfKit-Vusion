@@ -13,12 +13,27 @@
 // pin is wired - the driver uses the CC1101's SPI soft-reset command (SRES).
 //
 // Change only this block to re-wire.
+#ifdef BOARD_T_EMBED
+// LilyGO T-Embed CC1101: the onboard CC1101 and its 868/915 band-select
+// switches. SW1 low + SW0 high selects the 868.3 MHz band (see cc1101.cpp,
+// where the switches are driven before the radio is touched).
+static const int kC1101Sck   = 11;
+static const int kC1101Miso  = 10;
+static const int kC1101Mosi  = 9;
+static const int kC1101Csn   = 12;   // EN, active low
+static const int kC1101Gdo0  = 3;    // DATA_READY / RX done
+static const int kC1101Gdo2  = 38;   // MODE_STATUS (debug)
+static const int kC1101Sw1   = 47;   // band select: 868 MHz = low
+static const int kC1101Sw0   = 48;   // band select: 868 MHz = high
+#else
+// Quad-PSRAM DevKitC wiring (the original hub bench board).
 static const int kC1101Sck   = 11;
 static const int kC1101Miso  = 12;
 static const int kC1101Mosi  = 13;
 static const int kC1101Csn   = 14;   // EN, active low
 static const int kC1101Gdo0  = 16;   // DATA_READY / RX done
 static const int kC1101Gdo2  = 17;   // MODE_STATUS (debug)
+#endif
 
 // SPI clock. The CC1101 tops out at 10 MHz; 8 MHz leaves margin.
 #define C1101_SPI_HZ 8000000UL

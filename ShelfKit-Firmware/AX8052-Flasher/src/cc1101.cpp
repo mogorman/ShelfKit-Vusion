@@ -208,6 +208,13 @@ void configure() {
 namespace cc1101 {
 
 bool begin() {
+#ifdef BOARD_T_EMBED
+  // The T-Embed's CC1101 frequency band is set by two GPIOs: 868.3 MHz is
+  // SW1 low + SW0 high. Must be driven before the radio is touched.
+  pinMode(kC1101Sw1, OUTPUT); digitalWrite(kC1101Sw1, LOW);
+  pinMode(kC1101Sw0, OUTPUT); digitalWrite(kC1101Sw0, HIGH);
+  delay(5);
+#endif
   pinMode(kC1101Mosi, OUTPUT);
   pinMode(kC1101Csn, OUTPUT);
   digitalWrite(kC1101Csn, HIGH);
