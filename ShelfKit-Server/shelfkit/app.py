@@ -70,7 +70,7 @@ RE_RSP = re.compile(r"^RSP ([0-9a-fA-F]{4,8}) cmd=([0-9a-fA-F]{2})\b")
 # Only the first poll after a tag resets (power-up, OTA update) and a poll the user started
 # by tapping the tag carry these (firmware version + power):
 #   POLL src=15b3 ... fw=0.0.1-7 avg=50uA life=516d
-RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-(\d+) avg=(\d+)uA life=(\d+)d\b")
+RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-([0-9a-fA-F]{1,4}) avg=(\d+)uA life=(\d+)d\b")
 RE_POLL_VDD = re.compile(r"\bvdd=([0-9a-fA-F]{4})\b")
 # Every poll carries the CRC-16 of the image the tag last refreshed (imgchk=XXXX, 0000 = none).
 # The server compares it to what it pushed (tag_intended) to know which tags drifted.
@@ -534,7 +534,7 @@ class App:
         if not history["count"]:
             return {"ok": False, "error": "no readings since the last archive: nothing to keep"}
         fw = self._fw_of(int(hex_id, 16), now)
-        fw_text = f"{fw['version']}-{fw['build']}" if fw else None
+        fw_text = f"{fw['version']}-{fw['build']:04x}" if fw else None
         note = (note or "").strip()[:200] or None
         stats = {**history["stats"], "count": history["count"]}
         run_id = self.store.add_power_run(hex_id, since or stats["first_at"], now,
@@ -682,14 +682,16 @@ class App:
                 self.tag_seen[addr] = time.time()
                 fw = RE_POLL_FW.search(text)
                 if fw:
-                    major, minor, patch, build, avg, life = (int(g) for g in fw.groups())
+                    major, minor, patch, build, avg, life = fw.groups()
+                    major, minor, patch, avg, life = (int(g) for g in (major, minor, patch, avg, life))
+                    build = int(build, 16)
                     self.tag_fw[addr] = {
                         "version": f"{major}.{minor}.{patch}", "build": build,
                         "avg_ua": avg, "life_days": life, "at": time.time(),
                     }
                     fw_store = (f"{addr:04X}", self.tag_fw[addr])
                     fw_event = ("firmware", f"{addr:04X}",
-                                f"{major}.{minor}.{patch}-{build}, avg {avg} uA, ~{life} d")
+                                f"{major}.{minor}.{patch}-{build:04x}, avg {avg} uA, ~{life} d")
                 vdd = RE_POLL_VDD.search(text)
                 if vdd:
                     self.tag_vdd[addr] = (int(vdd.group(1), 16), time.time())

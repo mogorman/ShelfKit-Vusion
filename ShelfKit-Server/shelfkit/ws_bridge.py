@@ -90,7 +90,9 @@ class WsBridge:
     @dtr.setter
     def dtr(self, value) -> None:
         self._dtr = bool(value)
-        self._control("boot", self._dtr)
+        # Send 1/0, not true/false: the hub's jsonNum() uses String::toInt(),
+        # which parses the token "true" as 0 and would drop every assert.
+        self._control("boot", int(self._dtr))
 
     @property
     def rts(self) -> bool:
@@ -99,7 +101,7 @@ class WsBridge:
     @rts.setter
     def rts(self, value) -> None:
         self._rts = bool(value)
-        self._control("reset", self._rts)
+        self._control("reset", int(self._rts))
 
     def open(self) -> None:
         if self._open:

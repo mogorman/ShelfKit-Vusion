@@ -434,14 +434,17 @@ class Flasher:
 
     def _bootloader_flash(self, ser, file: Path) -> tuple[str, str | None]:
         self._advance("connect")
-        # BOOT (DTR) held through a reset (RTS) selects the mask-ROM bootloader
+        # BOOT (DTR) held low through a reset (RTS) selects the bootloader, and it
+        # must STAY low: the AX8052 bootloader jumps to the installed app the moment
+        # BOOT reads high, so releasing it before '?' lets the app steal the reset
+        # and the banner never comes (worse over the hub's WS, whose round-trip is
+        # far longer than a direct serial port). _run_serial's reopen releases it.
         serial_link._set_line(ser, "rts", False)
         serial_link._set_line(ser, "dtr", True)
         serial_link._set_line(ser, "rts", True)
         time.sleep(0.1)
         serial_link._set_line(ser, "rts", False)
         time.sleep(0.1)
-        serial_link._set_line(ser, "dtr", False)
 
         banner = ""
         for _ in range(3):

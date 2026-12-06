@@ -163,7 +163,7 @@ def draw(node_id: int, alias: str | None = None, note: str | None = None,
     draw.line([MARGIN, y, WIDTH - 1 - MARGIN, y], fill=BLACK, width=1)
     y += 6
     draw.text((left, y), "FIRMWARE", font=small, fill=BLACK)
-    _right(draw, y, f"{fw['version']}-{fw['build']}" if fw else "not reported", label, right)
+    _right(draw, y, f"{fw['version']}-{fw['build']:04x}" if fw else "not reported", label, right)
     y += 18
     draw.text((left, y), "BATTERY", font=small, fill=BLACK)
     if battery:

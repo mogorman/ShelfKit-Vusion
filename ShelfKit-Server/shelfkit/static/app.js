@@ -1631,15 +1631,15 @@ function renderInspector() {
 
   const newest = (state?.firmware || []).find(
     (file) => file.ok && file.build && !/hub|bootloader/i.test(file.name));
-  const reported = row.fw ? `${row.fw.version}-${row.fw.build}` : null;
-  const outdated = reported && newest && newest.build !== reported;
+  const fwTag = row.fw ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` : null;
+  const outdated = fwTag && newest && newest.build !== fwTag;
   const facts = [
     ["Status", statusWord(row)],
     ["Heard", heardText(row)],
     ["Check-ins", String(row.count)],
     ["Battery", row.battery != null ? `${row.battery.toFixed(2)} V, ${row.batteryPct ?? 0}%` : "No reading", row.low],
     ["Firmware", row.fw
-      ? `${row.fw.version}-${row.fw.build}${outdated ? `, Release/ has ${newest.build}` : newest ? ", up to date" : ""}`
+      ? `${fwTag}${outdated ? `, Release/ has ${newest.build}` : newest ? ", up to date" : ""}`
       : "Not reported (tap the tag with a phone)", outdated],
     ["Power", row.fw ? `avg ${row.fw.avg_ua} \u00b5A, about ${row.fw.life_days} days on a CR2450` : "Not reported"],
     ["Reported", row.fw ? `${ageText(row.fw.age)} ago` : "Never"],

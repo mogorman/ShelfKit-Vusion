@@ -7,10 +7,12 @@ Served by the main server, on its own port, always:
     GET  /tag/<ID>/screen.png  the tag's current screen
     POST /tag/<ID>/do          a button or a text field (action=, value=), then 303 to view
     GET  /t/<ID>[/...]         older links: 301 to the same page under /tag/
+    GET  /27/<ID>[/...]        the tag's NFC link (https://<host>/27/<id>): 301 to /tag/
 
 Every link, redirect and form on these pages is relative, so a reverse proxy can put
 them under any address or sub-path (https://home.example/shelf/tag/0101) without the
-server knowing. To reach them from phones, forward /tag/ (and /t/) to this server and
+server knowing. To reach them from phones, forward /tag/ (and /t/ and /27/) to this
+server and
 nothing else: the rest of this port is the admin page, which drives serial ports and
 flashes firmware. Settings > "Address phones use" makes the Apps tab show the links
 with the proxy's address.
@@ -33,6 +35,7 @@ from .screen import AppError
 
 PREFIX = "tag"
 LEGACY_PREFIX = "t"
+NFC_PREFIX = "27"       # what the tag's NFC link uses: https://<host>/27/<id>
 OPEN_DEBOUNCE_S = 10.0
 FORM_LIMIT = 16384
 _HEX = set("0123456789ABCDEF")
@@ -127,11 +130,11 @@ def _same_site(handler) -> bool:
 
 
 def _route(path: str):
-    """(prefix, tag, rest, trailing_slash, parts) for /tag/<ID>[/rest] or /t/..., else None."""
-    if not path.startswith(("/tag/", "/t/")):
+    """(prefix, tag, rest, trailing_slash, parts) for /tag/<ID>[/rest] or /t/, /27/..., else None."""
+    if not path.startswith(("/tag/", "/t/", "/27/")):
         return None
     parts = path.strip("/").split("/")
-    if len(parts) < 2 or len(parts) > 3 or parts[0] not in (PREFIX, LEGACY_PREFIX):
+    if len(parts) < 2 or len(parts) > 3 or parts[0] not in (PREFIX, LEGACY_PREFIX, NFC_PREFIX):
         return None
     tag = _tag_id(parts[1])
     if tag is None:
@@ -146,7 +149,7 @@ def _host(handler):
 # ── GET ────────────────────────────────────────────────────────────────────
 def handle_get(handler, path: str, raw_query: str) -> bool:
     """Serve a tag page; False when the path is not one (the caller goes on)."""
-    if not path.startswith(("/tag/", "/t/")):
+    if not path.startswith(("/tag/", "/t/", "/27/")):
         return False
     route = _route(path)
     host = _host(handler)
@@ -154,7 +157,7 @@ def handle_get(handler, path: str, raw_query: str) -> bool:
         _not_found(handler)
         return True
     prefix, tag, rest, slash, parts = route
-    if prefix == LEGACY_PREFIX:                       # /t/0101/view -> ../../tag/0101/view
+    if prefix in (LEGACY_PREFIX, NFC_PREFIX):          # /t/0101/... and /27/0101/... -> /tag/...
         depth = len(parts) - (0 if slash else 1)
         _redirect(handler, "../" * depth + "/".join([PREFIX, *parts[1:]]),
                   HTTPStatus.MOVED_PERMANENTLY)
@@ -245,7 +248,7 @@ def _view(handler, host, tag: str, message: str, kind: str) -> None:
 # ── POST ───────────────────────────────────────────────────────────────────
 def handle_post(handler, path: str) -> bool:
     """A form post from a tag page; False when the path is not one."""
-    if not path.startswith(("/tag/", "/t/")):
+    if not path.startswith(("/tag/", "/t/", "/27/")):
         return False
     try:
         length = int(handler.headers.get("Content-Length") or 0)
