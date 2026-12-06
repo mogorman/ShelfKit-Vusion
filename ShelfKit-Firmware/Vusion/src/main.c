@@ -587,7 +587,7 @@ void main(void)
     log_puts(".");
     log_dec(SHELF_FW_PATCH);
     log_puts("-");
-    log_dec(SHELF_FW_BUILD);
+    log_hex16(SHELF_FW_BUILD);
     log_nl();
 
     r = sl_init(node_id, SHELF_NET_ID, on_rx, on_done);
