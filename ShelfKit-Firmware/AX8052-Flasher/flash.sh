@@ -56,10 +56,11 @@ do_esp32() {
   if [ -n "$PORT" ]; then "$PIO" run -t upload -e "$ENV" --upload-port "$PORT";
   else                    "$PIO" run -t upload -e "$ENV"; fi
 }
-# Update the ESP32 over Wi-Fi (esp32-ota): no USB. -p is a host, not a port.
+# Update the ESP32 over Wi-Fi (espota): no USB. -p is a host, not a port.
+# Uses a `<ENV>-ota` sibling env (upload_protocol = espota); see platformio.ini.
 do_ota() {
   local host="${PORT:?OTA host required (-p HOST or \$ESP32_PORT)}"
-  "$PIO" run -e "$ENV" -t upload --upload-protocol esp32-ota --upload-port "$host"
+  "$PIO" run -e "${ENV}-ota" -t upload --upload-port "$host"
 }
 do_tag()   { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashtag; }
 do_boot()  { python3 flash.py "${PORT:?ESP32 port required (-p PORT or \$ESP32_PORT)}" flashboot; }

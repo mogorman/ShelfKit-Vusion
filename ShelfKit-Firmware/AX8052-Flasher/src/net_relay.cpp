@@ -13,6 +13,7 @@
 #include <Preferences.h>
 #include <WebSocketsClient.h>
 #include <ESPmDNS.h>
+#include <ArduinoOTA.h>
 
 #include "config.h"
 #include "ax_pins.h"
@@ -43,6 +44,7 @@ static WebSocketsClient ws;
 static WebServer server(80);
 static bool wsConnected = false;
 static bool apMode = false;
+static bool otaStarted = false;
 static uint32_t lastWifi = 0, lastWs = 0, lastAp = 0;
 
 // Rolling log of the hub's UART bytes, for the /uart debug page. Filled always
@@ -378,6 +380,18 @@ void net_loop(void) {
       }
     }
   }
+  // Wi-Fi OTA (flash.sh ota pushes to <host>:3232). Start the listener the first
+  // time the STA link is up (its UDP socket needs a live connection), then
+  // service it every pass so an upload can take over; ArduinoOTA reboots on a
+  // good image to apply the new OTA slot.
+  if (!otaStarted && WiFi.status() == WL_CONNECTED) {
+    if (cfg.name[0]) ArduinoOTA.setHostname(cfg.name);
+    ArduinoOTA.begin();
+    otaStarted = true;
+    Serial.println("ota: ready on port 3232");
+  }
+  ArduinoOTA.handle();
+
   if (WiFi.status() == WL_CONNECTED && !wsConnected && now - lastWs > 2000) {
     lastWs = now;
     ws.begin(String(cfg.host), cfg.host_port, String("/?token=") + cfg.token);
