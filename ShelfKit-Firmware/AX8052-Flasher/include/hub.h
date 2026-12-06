@@ -64,6 +64,10 @@ size_t take(uint8_t *buf, size_t cap);
 // True while a reliable send (S line or a batch) is in flight on the radio.
 bool busy();
 
+// RX debug (bring-up): flip per-packet RX logging on/off and print a counter
+// line. Returns the new state. See the drop reasons in hub.cpp step().
+bool rxDebugToggle();
+
 }  // namespace hub
 
 #endif

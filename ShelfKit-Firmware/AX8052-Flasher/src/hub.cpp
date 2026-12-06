@@ -45,6 +45,22 @@ void out_put(const char* s) {
 void hex16(char* d, uint16_t v) { sprintf(d, "%04x", v); }
 void hex8(char* d, uint8_t v) { sprintf(d, "%02x", v); }
 
+// RX debug (bring-up): one line per raw radio packet when rx_verbose is on -
+// the first bytes, the signal level, and the disposition (ok / drop:*). Lets us
+// see whether the CC1101 is hearing the tags and, when a frame is dropped, which
+// check (len / crc / addr) rejected it. Counters always advance; the log line
+// only does when verbose.
+uint32_t rx_raw = 0, rx_badlen = 0, rx_badcrc = 0, rx_badaddr = 0, rx_ok = 0;
+bool rx_verbose = false;
+void rx_dbg(const uint8_t* w, uint8_t n, const char* tag) {
+  if (!rx_verbose) return;
+  char b[8];
+  out_put("RX ");
+  for (uint8_t i = 0; i < n && i < 12; i++) { hex8(b, w[i]); out_put(b); out_put(" "); }
+  snprintf(b, sizeof b, " rssi=%d %s", (int)cc1101::lastRssi(), tag);
+  out_put(b); out_put("\n");
+}
+
 // ── the link layer (mirrors shelflink.c, polled instead of wtimer) ──────────
 enum { L_IDLE, L_WAIT, L_BACKOFF };
 uint8_t l_state = L_IDLE;
@@ -366,14 +382,17 @@ void step() {
   while (radio_up && cc1101::rxReady()) {
     uint8_t wire[C1101_PKTLEN];
     int got = cc1101::readPacket(wire);
+    rx_raw++;
     if (got < SLF_WIRE_MIN) continue;
     // Fixed-length capture: the real frame is the first (len+2) bytes; the rest
     // is padding (an AX5043 tag sends a shorter frame in the same 43-byte slot).
     uint8_t n = (uint8_t)(wire[0] + 2);
-    if (n < SLF_WIRE_MIN || n > SLF_WIRE_MAX) continue;
+    if (n < SLF_WIRE_MIN || n > SLF_WIRE_MAX) { rx_badlen++; rx_dbg(wire, n, "drop:len"); continue; }
     uint16_t dst; uint8_t net; struct slf_frame f;
-    if (!slf_wire_unpack(wire, n, &dst, &net, &f)) continue;
-    if (net != l_net || dst != HUB_NODE_ID) continue;   // software address+net filter
+    if (!slf_wire_unpack(wire, n, &dst, &net, &f)) { rx_badcrc++; rx_dbg(wire, n, "drop:crc"); continue; }
+    if (net != l_net || dst != HUB_NODE_ID) { rx_badaddr++; rx_dbg(wire, n, "drop:addr"); continue; }
+    rx_ok++;
+    rx_dbg(wire, n, "ok");   // software address+net filter passed; log before dispatch
     Rx rx;
     rx.type = f.type; rx.flags = f.flags; rx.src = f.src; rx.seq = f.seq;
     rx.dlen = f.dlen; rx.data = f.data; rx.rssi = cc1101::lastRssi();
@@ -441,5 +460,16 @@ size_t take(uint8_t* buf, size_t cap) {
 }
 
 bool busy() { return link_busy() || blk_active; }
+
+bool rxDebugToggle() {
+  rx_verbose = !rx_verbose;
+  char b[80];
+  snprintf(b, sizeof b, "RXdbg %s raw=%lu len=%lu crc=%lu addr=%lu ok=%lu\n",
+           rx_verbose ? "on" : "off",
+           (unsigned long)rx_raw, (unsigned long)rx_badlen, (unsigned long)rx_badcrc,
+           (unsigned long)rx_badaddr, (unsigned long)rx_ok);
+  out_put(b);
+  return rx_verbose;
+}
 
 }  // namespace hub

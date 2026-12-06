@@ -84,9 +84,13 @@ static void serve_uart_page() {
     "<html><head><meta charset=utf-8><title>hub UART</title>"
     "<meta name=viewport content='width=device-width'></head>"
     "<body style='margin:0;background:#111;color:#8f8;font-family:monospace'>"
-    "<h3 style='padding:8px'>hub UART</h3>"
+    "<h3 style='padding:8px'>hub UART "
+    "<button id=bx style='float:right;margin:4px' onclick='t()'>RX: off</button></h3>"
     "<pre id=c style='background:#000;margin:0;padding:10px;height:80vh;white-space:pre-wrap;word-break:break-all'></pre>"
-    "<script>async function p(){try{const r=await fetch('/uartlog');const e=document.getElementById('c');"
+    "<script>function t(){fetch('/rxdbg',{method:'post'}).then(function(r){return r.text();})"
+    ".then(function(x){document.getElementById('bx').textContent="
+    "(x.indexOf('rxdbg on')>=0)?'RX: on':'RX: off';});}"
+    "async function p(){try{const r=await fetch('/uartlog');const e=document.getElementById('c');"
     "e.textContent=await r.text();e.scrollTop=e.scrollHeight;}catch(e){}}"
     "setInterval(p,500);p();</script></body></html>";
   server.send(200, "text/html", html);
@@ -354,6 +358,10 @@ void net_init(void) {
   server.on("/factory-reset", HTTP_POST, webFactoryReset);
   server.on("/uart", HTTP_GET, serve_uart_page);
   server.on("/uartlog", HTTP_GET, []() { server.send(200, "text/plain", uart_log_text()); });
+  server.on("/rxdbg", HTTP_POST, []() {
+    bool on = hub::rxDebugToggle();
+    server.send(200, "text/plain", on ? "rxdbg on\n" : "rxdbg off\n");
+  });
   server.begin();
 
   if (cc1101Mode()) {
