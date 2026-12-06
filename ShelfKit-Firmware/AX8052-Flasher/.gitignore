@@ -5,3 +5,7 @@ __pycache__/
 *.exe
 *.o
 *.obj
+# Embedded flasher images: regenerated locally by `flash.sh embed` from the
+# latest Release hexes, so they are not committed.
+src/bootloader_image.cpp
+src/tag_image.cpp
