@@ -74,7 +74,8 @@ static String uart_log_text() {
        String(kPinUartRxd) + " rx / " + String(kPinUartTxd) + " tx):\n";
   for (uint16_t i = 0; i < g_uart_log_len; i++) {
     uint8_t c = g_uart_log[i];
-    s += (c >= 32 && c < 127) ? (char)c : '.';
+    if (c == '\n') s += '\n';   // keep real line breaks (the <pre> page renders them)
+    else s += (c >= 32 && c < 127) ? (char)c : '.';
   }
   return s;
 }
