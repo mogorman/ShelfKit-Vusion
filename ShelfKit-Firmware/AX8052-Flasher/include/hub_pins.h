@@ -14,9 +14,11 @@
 //
 // Change only this block to re-wire.
 #ifdef BOARD_T_EMBED
-// LilyGO T-Embed CC1101: the onboard CC1101 and its 868/915 band-select
-// switches. SW1 low + SW0 high selects the 868.3 MHz band (see cc1101.cpp,
-// where the switches are driven before the radio is touched).
+// LilyGO T-Embed CC1101: the onboard CC1101, its power rail and its 868/915
+// band-select switches. The chip has no power until kC1101Power is driven high,
+// so it must be set before any SPI access; SW1 low + SW0 high selects the
+// 868.3 MHz band (see cc1101.cpp, where these are driven before the radio is
+// touched). SPI pins match the board's internal CC1101 wiring.
 static const int kC1101Sck   = 11;
 static const int kC1101Miso  = 10;
 static const int kC1101Mosi  = 9;
@@ -25,6 +27,7 @@ static const int kC1101Gdo0  = 3;    // DATA_READY / RX done
 static const int kC1101Gdo2  = 38;   // MODE_STATUS (debug)
 static const int kC1101Sw1   = 47;   // band select: 868 MHz = low
 static const int kC1101Sw0   = 48;   // band select: 868 MHz = high
+static const int kC1101Power = 15;   // CC1101 power rail: HIGH before SPI
 #else
 // Quad-PSRAM DevKitC wiring (the original hub bench board).
 static const int kC1101Sck   = 11;
