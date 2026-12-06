@@ -27,13 +27,13 @@ folder are removed first, so a stale build cannot be flashed by mistake and the
 folder never accumulates copies. Nothing in ``build/`` is touched, so a VS Code
 build and this script never fight over object files.
 
-Version stamping: ``ShelfKit-Firmware/version.json`` holds major.minor.patch and a build
-counter. Every successful run adds 1 to the build counter; ``--bump`` (``patch`` by default,
-or ``minor`` / ``major``) raises the version first and resets the lower parts;
-``--set X.Y.Z`` sets it outright. A build is named ``version-build``, like ``1.0.0-5``,
-everywhere it appears. ``--no-record`` builds without touching either file (a compile
-check); never undo a build by restoring version.json from git - that also throws away
-any ``--bump`` made since the last commit.
+Version stamping: the build number is the git commit, shown in hex - ``0.0.0-3d2f`` means
+commit ``3d2f....`` - so a tag's reported version tells you which commit it is running.
+``ShelfKit-Firmware/version.json`` holds only major.minor.patch; ``--bump`` (``patch`` by
+default, or ``minor`` / ``major``) raises that first and resets the lower parts, and
+``--set X.Y.Z`` sets it outright. A build is named ``version-build``, like ``1.0.0-3d2f``,
+everywhere it appears. ``--no-record`` builds without touching version.json or build-log.md
+(a compile check). Outside git the build falls back to an incrementing counter.
 The numbers are compiled into every target (SHELF_FW_MAJOR/MINOR/PATCH/BUILD, see
 Shared/firmware/shelflink/inc/shelfver.h), and a line with the version, build, git commit
 and the hash of each image is appended to ``ShelfKit-Firmware/build-log.md`` - that file is
@@ -200,8 +200,18 @@ def load_version() -> dict:
     return {key: int(data.get(key, 0)) for key in ("major", "minor", "patch", "build")}
 
 
+def git_build() -> int | None:
+    """The short commit as the 16-bit build number (its first 4 hex digits), or None
+    outside git. So a tag reporting 0.0.0-3d2f is on commit 3d2f...."""
+    commit = git("rev-parse", "--short", "HEAD")
+    try:
+        return int(commit[:4], 16)
+    except ValueError:
+        return None
+
+
 def bump_version(version: dict, part: str | None, set_to: str | None = None) -> dict:
-    """The next build's numbers: build + 1 always, the version only when asked."""
+    """The next build's numbers: the build reflects the git commit, the version only when asked."""
     out = dict(version)
     if set_to:
         out.update(zip(("major", "minor", "patch"), (int(n) for n in set_to.split("."))))
@@ -211,12 +221,12 @@ def bump_version(version: dict, part: str | None, set_to: str | None = None) -> 
         out.update(minor=out["minor"] + 1, patch=0)
     elif part == "patch":
         out["patch"] += 1
-    out["build"] = (out["build"] + 1) & 0xFFFF      # it travels in 16 bits
+    out["build"] = git_build() or (out["build"] + 1) & 0xFFFF      # it travels in 16 bits
     return out
 
 
 def version_text(version: dict) -> str:
-    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']}"
+    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']:04x}"
 
 
 def version_defines(version: dict) -> list[str]:
@@ -241,7 +251,7 @@ def write_build_log(version: dict, results: list[dict], part: str | None) -> Non
     note = f" (version bump: {part})" if part else ""
     with BUILD_LOG.open("a", encoding="utf-8") as log:
         log.write(f"| {datetime.now():%Y-%m-%d %H:%M} | {version['major']}.{version['minor']}."
-                  f"{version['patch']} | {version['build']} | {commit}{' dirty' if dirty else ''} "
+                  f"{version['patch']} | {version['build']:04x} | {commit}{' dirty' if dirty else ''} "
                   f"| {images}{note} |\n")
 
 
