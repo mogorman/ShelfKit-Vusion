@@ -23,6 +23,14 @@ unset HOST PORT BAUD DB NO_BROWSER BRIDGE HUB_PORT TAG_PORT
 # config from the environment (SHELFKIT_HUB_TOKEN), not just the command line.
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
 
+# Free the ports the server binds so a stale instance can't block startup.
+# ${PORT:-8765} = the HTTP UI (overridable in .env); 8766 = the WS bridge the
+# ESP32 hub dials in on (ws_bridge.py's default). No-op if nothing is listening.
+for _p in "${PORT:-8765}" 8766; do
+  fuser -k -n tcp "$_p" >/dev/null 2>&1 || true
+done
+sleep 0.5
+
 exec devbox run python ShelfKit-Server/shelfkit-server.py \
   ${HUB_PORT:+hub="$HUB_PORT"} \
   ${TAG_PORT:+tag="$TAG_PORT"} \
