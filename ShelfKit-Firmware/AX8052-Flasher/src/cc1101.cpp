@@ -1,211 +1,99 @@
 //
-// cc1101.cpp - minimal CC1101 sub-GHz radio driver for the ShelfKit hub.
+// cc1101.cpp - CC1101 sub-GHz radio driver for the ShelfKit hub.
 //
-// See cc1101.h for the fixed PHY and why the hardware CRC is off.
+// RadioLib does the SPI framing, register/status access and command strobes
+// (it is the library the LilyGO T-Embed CC1101 examples use). We keep the
+// ShelfKit PHY and do the AX5043-compatible framing ourselves:
 //
-// BRING-UP NOTE (needs the radio on the bench): the register addresses below are
-// the standard CC1101 map, but the PHY values (MDMCFG/DEVIATN/XOSC/PA) are a
-// datasheet starting point for 868.3 MHz / 25 kHz / 100 kbit / 15 dBm. The
-// things to confirm against a live Vusion tag are the exact data-rate bits, the
-// sync word, and the fixed-length + append-sync bits in PKT_CFG1. Nothing about
-// the frame format (sl_frame.c) or this driver's architecture depends on them.
+//   RX: 30/32 sync CC AA CC AA, fixed 64-byte capture slot after sync,
+//       hardware CRC and whitening off, parse the leading (len + 2) bytes.
+//   TX: no CC1101 preamble/sync; we prepend the AX5043 0x7E preamble and the
+//       32-bit sync ourselves, then the already-packed frame (CRC included).
 //
 #include <Arduino.h>
 #include <SPI.h>
+#include <Wire.h>
+#include <RadioLib.h>
 #include <string.h>
+#include <stdio.h>
+#include <math.h>
 
 #include "cc1101.h"
 #include "hub_pins.h"
 
 namespace {
 
-// SPI bus commands (one byte, no data).
-const uint8_t kSRES = 0x30;    // soft reset
-const uint8_t kSIDLE = 0x34;   // go to idle
-const uint8_t kSRX = 0x38;     // go to RX
-const uint8_t kSTX = 0x39;     // go to TX (STXON = 0x3D)
-const uint8_t kSTXON = 0x3D;
-const uint8_t kSNOP = 0x18;    // no operation (read a status register)
-const uint8_t kFLUSH = 0x5F;   // FLUSH_TX | FLUSH_RX
+// The AX5043 preamble is 112 bits (14 bytes) of 0x7E, sent MSB first, then the
+// 32-bit sync CC AA CC AA. A CC1101 can only auto-send an alternating 0xAA
+// preamble, so TX builds these bytes explicitly with the CC1101's own
+// preamble/sync transmission disabled (SYNC_MODE = 0).
+const uint8_t kPreambleByte = 0x7E;
+const uint8_t kPreambleLen = 14;
+const uint8_t kSync[4] = {0xCC, 0xAA, 0xCC, 0xAA};
 
-// Baseband register addresses (logical; addrByte() encodes them for the SPI).
-const uint8_t kIOCFG0 = 0x02;
-const uint8_t kFIFOTHR = 0x03;
-const uint8_t kSYNC1 = 0x04;
-const uint8_t kSYNC0 = 0x05;
-const uint8_t kPKTLEN = 0x06;
-const uint8_t kPKT_CFG1 = 0x07;
-const uint8_t kPKT_CFG0 = 0x08;
-const uint8_t kADDR = 0x09;
-const uint8_t kFREQ2 = 0x0C, kFREQ1 = 0x0D, kFREQ0 = 0x0E;
-const uint8_t kMDMCFG4 = 0x0F, kMDMCFG3 = 0x10, kMDMCFG2 = 0x11,
-              kMDMCFG1 = 0x12, kMDMCFG0 = 0x13, kDEVIATN = 0x14, kFREQDEVM = 0x15;
-const uint8_t kMCSM0 = 0x16, kMCSM1 = 0x17, kFOCCFG = 0x18, kBSCFG = 0x19;
-const uint8_t kAGC2 = 0x1A, kAGC1 = 0x1B, kAGC0 = 0x1C;
-const uint8_t kWOR = 0x1D, kFRECTRL1 = 0x1E, kFSTX3 = 0x1F, kFSTX2 = 0x20;
-const uint8_t kRXBW = 0x21, kTXFIFO = 0x22, kRXTX = 0x23, kPCSRSS = 0x24,
-              kPCSRS = 0x25, kADRSTX = 0x27;
-const uint8_t kPARTNUM = 0x2C, kVERSION = 0x2D;
-// Extended (0x40|reg) and test registers.
-const uint8_t kXOSC = 0x3F, kFRECCOR = 0x40, kPA_TUNE = 0x41, kPAKCAL = 0x42,
-              kOCP = 0x43;
-const uint8_t kTEST3 = 0x6C, kTEST2 = 0x6D;   // test region, 0x40|reg form
-// Status / data.
-const uint8_t kST = 0x30, kPARTNUM_RD = 0x2C;
-const uint8_t kFIFOSTAT = 0x17;   // status register (reads as 0x17)
-const uint8_t kMARCSTATUS = 0x48; // status register (reads as 0x48)
-const uint8_t kRSSI = 0x37;       // status register (reads as 0x37)
-const uint8_t kFIFO = 0x3F;       // FIFO data port
+// The T-Embed wires the CC1101 (and LCD/SD/nRF24) to the HSPI pins; the vendor
+// factory/example code drives it on a dedicated HSPI instance.
+SPIClass radioSpi(HSPI);
+Module mod(kC1101Csn, kC1101Gdo0, RADIOLIB_NC, kC1101Gdo2, radioSpi);
+CC1101 radio(&mod);
 
-// PKT_CFG1 bits. bit6 = fixed-length (ignore the length byte, use PKTLEN).
-const uint8_t kCFG_FIXED = 0x40;
-const uint8_t kCFG_APPEND_SYNC = 0x04;   // re-emit the sync word after each packet
-const uint8_t kCFG_AUTOSEQ2 = 0x02;      // append a 2-byte auto sequence (kept 0 off)
+bool radio_up = false;
+int16_t last_error = RADIOLIB_ERR_NONE;
+bool g_xl9555 = false;
+uint8_t g_sync_mode = 0x03;
+uint8_t g_mod_format = 0x00;   // MDMCFG2 MOD_FORMAT: 0=2FSK, 1=GFSK, 7=MSK
 
-// 868.300 MHz with a 26 MHz crystal: FREQ word = f_RF * 2^25 / F_xtal.
-const uint32_t kFreqWord = (uint32_t)((double)868.3e6 * 33554432.0 / 26.0e6);
+// T-Embed CC1101 Plus uses a PCA9555/XL9555 I2C expander for the RF switch:
+// P00=SW1, P01=SW0, P03=shared 3V3 rail. On the non-Plus these are GPIO47/48.
+// Probe 0x22; if present, configure P00/P01/P03 as outputs and select 868.
+bool xl9555_init() {
+  Wire.begin(8, 18);
+  Wire.beginTransmission(0x22);
+  if (Wire.endTransmission() != 0) return false;
+  // config port0: P00,P01,P03 outputs (0), others inputs (1) -> 0xF4
+  Wire.beginTransmission(0x22); Wire.write(0x06); Wire.write(0xF4); Wire.endTransmission();
+  // output port0: SW1=0 (P00), SW0=1 (P01), rail on (P03) -> 0x0A
+  Wire.beginTransmission(0x22); Wire.write(0x02); Wire.write(0x0A); Wire.endTransmission();
+  return true;
+}
+int8_t last_rssi = -128;
 
-// Starting-point PHY (see the bring-up note). 2-FSK, 100 kbit/s, 25 kHz dev,
-// 30/32 sync-word detection, 15 dBm.
-const uint8_t kCfgMdm4 = 0x00;
-const uint8_t kCfgMdm3 = 0x1D;   // 2-FSK, DCOFF on
-const uint8_t kCfgMdm2 = 0x22;   // 30/32 sync word, preamble detection
- const uint8_t kCfgMdm1 = 0x0F;   // data rate: 100 kbit/s at 26 MHz (DR 0x0FC1), matches the tags
- const uint8_t kCfgMdm0 = 0xC1;
-const uint8_t kCfgDev = 0x32;    // 25 kHz deviation (bring-up)
-const uint8_t kCfgMscm0 = 0x18;
-const uint8_t kCfgMscm1 = 0x07;
-const uint8_t kCfgFoc = 0x16;
-const uint8_t kCfgBsc = 0x6C;
-const uint8_t kCfgAgc2 = 0x03, kCfgAgc1 = 0x0D, kCfgAgc0 = 0xC0;
-const uint8_t kCfgFre = 0x56, kCfgFstx3 = 0x09, kCfgFstx2 = 0x7F;
-const uint8_t kCfgRxbw = 0x2D;   // ~163.8 kHz RX bandwidth
-const uint8_t kCfgXosc = 0x18;   // 26 MHz
-const uint8_t kCfgFrec = 0x00;
-const uint8_t kCfgPaTune = 0x89;  // max output (~15 dBm)
-const uint8_t kCfgPakcal = 0x88;
-const uint8_t kCfgOcp = 0xCF;
-const uint8_t kCfgTest3 = 0x08;
-const uint8_t kCfgTest2 = 0x35;
-const uint8_t kCfgIocfg0 = 0x2C;  // GDO0 = DATA_READY (high when RX FIFO full)
-const uint8_t kCfgFifothr = 0x20; // DATA_READY at 16 bytes (RX); TX at 16
-const uint8_t kCfgPktCfg1 = kCFG_FIXED | kCFG_APPEND_SYNC;
-const uint8_t kCfgPktCfg0 = 0x00; // HW CRC off, no status byte
-const uint8_t kCfgPktLen = C1101_PKTLEN;
+// GDO2 = carrier sense: a hardware presence latch, independent of demod/sync and
+// of main-loop timing. Counts rising edges so a brief tag burst is never missed.
+volatile uint32_t g_cs_events = 0;
+void csIsr() { g_cs_events++; }
 
-// 16-bit sync word CC AA, repeated to the 32-bit CC AA CC AA on air (SYNC1 = high
-// byte, SYNC0 = low byte, 30/32 detection). Must match the AX5043 (config.c).
-const uint8_t kCfgSync1 = 0xCC;
-const uint8_t kCfgSync0 = 0xAA;
-
-// 8-bit SPI address byte for a logical register.
-uint8_t addrByte(uint8_t reg) { return (reg < 0x30) ? (uint8_t)(reg << 2) : (uint8_t)(0x40 | reg); }
-
-void csLow()  { digitalWrite(kC1101Csn, LOW); }
-void csHigh() { digitalWrite(kC1101Csn, HIGH); }
-
-uint8_t spiTxRx(uint8_t b) {
-  SPI.beginTransaction(SPISettings(C1101_SPI_HZ, MSBFIRST, SPI_MODE0));
-  uint8_t r = SPI.transfer(b);
-  SPI.endTransaction();
-  return r;
+void setRxConfig() {
+  // Fixed packet length = full capture slot, no CRC, no whitening, normal FIFO.
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL0, 0x00);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTLEN, C1101_PKTLEN);
+  // No PQT (the 0x7E preamble has long runs), no appended status, no address
+  // filtering (the hub filters in software).
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL1, 0x00);
+  // 2-FSK, 30/32 repeated sync (SYNC_MODE = 3).
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_mod_format << 4) | g_sync_mode));
+  // GDO2 = carrier sense (0x0E): presence latch for the RXdbg watch.
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG2, 0x0E);
+  // After a packet, go idle so the FIFO stops filling while we read it.
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MCSM1, 0x00);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
 }
 
-void wr(uint8_t reg, uint8_t val) {
-  csLow();
-  spiTxRx(addrByte(reg));
-  spiTxRx(val);
-  csHigh();
-}
-
-uint8_t rd(uint8_t reg) {
-  csLow();
-  spiTxRx((uint8_t)(0x80 | addrByte(reg)));
-  uint8_t v = spiTxRx(0x00);
-  csHigh();
-  return v;
-}
-
-void cmd(uint8_t c) {
-  csLow();
-  spiTxRx(c);
-  csHigh();
-}
-
-void fifoWrite(const uint8_t* buf, uint8_t n) {
-  csLow();
-  spiTxRx(addrByte(kFIFO));
-  for (uint8_t i = 0; i < n; i++) spiTxRx(buf[i]);
-  csHigh();
-}
-
-void fifoRead(uint8_t* buf, uint8_t n) {
-  csLow();
-  spiTxRx((uint8_t)(0x80 | addrByte(kFIFO)));
-  for (uint8_t i = 0; i < n; i++) buf[i] = spiTxRx(0x00);
-  csHigh();
-}
-
-uint8_t rxCount() { return rd(kFIFOSTAT) & 0x3F; }
-
-void toIdle() { cmd(kSIDLE); delayMicroseconds(20); }
-void flushFifo() {
-  csLow();
-  spiTxRx(kFLUSH);
-  spiTxRx(0x00);
-  csHigh();
-}
-
-// Program the fixed PHY and leave the radio listening.
-void configure() {
-  wr(kXOSC, kCfgXosc);
-  delay(5);
-  wr(kFREQ2, (uint8_t)(kFreqWord >> 16));
-  wr(kFREQ1, (uint8_t)(kFreqWord >> 8));
-  wr(kFREQ0, (uint8_t)kFreqWord);
-  wr(kMDMCFG4, kCfgMdm4);
-  wr(kMDMCFG3, kCfgMdm3);
-  wr(kMDMCFG2, kCfgMdm2);
-  wr(kMDMCFG1, kCfgMdm1);
-  wr(kMDMCFG0, kCfgMdm0);
-  wr(kDEVIATN, kCfgDev);
-  wr(kFREQDEVM, 0x00);
-  wr(kMCSM0, kCfgMscm0);
-  wr(kMCSM1, kCfgMscm1);
-  wr(kFOCCFG, kCfgFoc);
-  wr(kBSCFG, kCfgBsc);
-  wr(kAGC2, kCfgAgc2);
-  wr(kAGC1, kCfgAgc1);
-  wr(kAGC0, kCfgAgc0);
-  wr(kFSTX3, kCfgFstx3);
-  wr(kFSTX2, kCfgFstx2);
-  wr(kRXBW, kCfgRxbw);
-  wr(kTXFIFO, 0x40);
-  wr(kRXTX, 0x40);
-  wr(kPCSRSS, 0x30);
-  wr(kPCSRS, 0x30);
-  wr(kADRSTX, 0x30);
-  wr(kPA_TUNE, kCfgPaTune);
-  wr(kPAKCAL, kCfgPakcal);
-  wr(kOCP, kCfgOcp);
-  wr(kFRECCOR, kCfgFrec);
-  wr(kTEST3, kCfgTest3);
-  wr(kTEST2, kCfgTest2);
-  wr(kIOCFG0, kCfgIocfg0);
-  wr(kSYNC1, kCfgSync1);
-  wr(kSYNC0, kCfgSync0);
-  wr(kPKTLEN, kCfgPktLen);
-  wr(kPKT_CFG1, kCfgPktCfg1);
-  wr(kPKT_CFG0, kCfgPktCfg0);
-  wr(kADDR, 0x00);   // address matching done in software by the hub
-  wr(kFIFOTHR, kCfgFifothr);
-  flushFifo();
-  cmd(kSRX);
+uint8_t readStatus(uint8_t reg) {
+  // CC1101 status registers can glitch while the radio updates them; read twice
+  // and keep the stable value (datasheet errata / RadioLib does the same for
+  // available-bytes checks).
+  uint8_t a = radio.SPIreadRegister(reg);
+  uint8_t b = radio.SPIreadRegister(reg);
+  return (a == b) ? b : radio.SPIreadRegister(reg);
 }
 
 }  // namespace
 
 namespace cc1101 {
+
+int8_t readRssiDbm();   // defined below (live RSSI register read)
 
 bool begin() {
 #ifdef BOARD_T_EMBED
@@ -215,63 +103,303 @@ bool begin() {
   pinMode(kC1101Power, OUTPUT); digitalWrite(kC1101Power, HIGH);
   pinMode(kC1101Sw1, OUTPUT); digitalWrite(kC1101Sw1, LOW);
   pinMode(kC1101Sw0, OUTPUT); digitalWrite(kC1101Sw0, HIGH);
+  // Deselect the other devices on the shared SPI bus (LCD, SD) before we talk
+  // to the CC1101, or they drive MISO.
+  pinMode(kDisplayCs, OUTPUT); digitalWrite(kDisplayCs, HIGH);
+  pinMode(kSdCardCs, OUTPUT); digitalWrite(kSdCardCs, HIGH);
+  pinMode(kNRF24Cs, OUTPUT); digitalWrite(kNRF24Cs, HIGH);   // nRF24 deselected
+  pinMode(kNRF24Ce, OUTPUT); digitalWrite(kNRF24Ce, LOW);    // nRF24 standby
+  pinMode(kC1101Csn, OUTPUT); digitalWrite(kC1101Csn, HIGH);
+  g_xl9555 = xl9555_init();   // Plus variant: RF switch + rail on the expander
   delay(150);
 #endif
-  pinMode(kC1101Mosi, OUTPUT);
-  pinMode(kC1101Csn, OUTPUT);
-  digitalWrite(kC1101Csn, HIGH);
-  SPI.begin(kC1101Sck, kC1101Miso, kC1101Mosi, -1);   // CS managed by hand
+  // Start the HSPI bus on the CC1101 pins first; RadioLib's later begin() on
+  // the same instance is a no-op.
+  radioSpi.begin(kC1101Sck, kC1101Miso, kC1101Mosi);
+  delay(20);
 
-  // Soft reset, then verify the part answers (PARTNUM 0x42 = CC1101).
-  cmd(kSRES);
-  delay(50);
-  if (partNumber() == 0) return false;
-  configure();
+  last_error = RADIOLIB_ERR_NONE;
+  int16_t state = radio.begin(868.3f, 100.0f, 25.0f, 203.0f, 10, 16);
+  if (state != RADIOLIB_ERR_NONE) {
+    last_error = state;
+    radio_up = false;
+    return false;
+  }
+
+  // The tag sends a 32-bit CC AA CC AA sync, but the CC1101 30/32 detector does
+  // not lock on it; the 16/16 detector locks on the first CC AA and the second
+  // CC AA lands in the FIFO as data. Use 16/16 and strip that leading CC AA
+  // (pollFrame) so the buffer starts at the length byte.
+  radio.setCrcFiltering(false);        // AX5043 uses a different CRC-16
+  pinMode(kC1101Gdo2, INPUT);
+  attachInterrupt(digitalPinToInterrupt(kC1101Gdo2), csIsr, RISING);
+  radio_up = true;
+  setSync(0xCC, 0xAA, 2);              // 16/16
+  setRxConfig();
   return true;
 }
 
-uint8_t partNumber() { return rd(kPARTNUM_RD); }
+uint8_t partNumber() { return radio_up ? radio.SPIreadRegister(RADIOLIB_CC1101_REG_PARTNUM) : 0; }
+uint8_t version() { return radio_up ? radio.SPIreadRegister(RADIOLIB_CC1101_REG_VERSION) : 0; }
+int16_t lastError() { return last_error; }
+uint32_t carrierEvents() { return g_cs_events; }
 
-bool rxReady() { return rxCount() >= C1101_PKTLEN; }
+int pollFrame(uint8_t* buf, int cap) {
+  if (!radio_up) return 0;
 
-int readPacket(uint8_t* buf) {
-  if (rxCount() < C1101_PKTLEN) {
-    flushFifo();
+  static uint8_t prev_have = 0;
+  static uint32_t prev_ms = 0;
+
+  uint8_t st = readStatus(RADIOLIB_CC1101_REG_RXBYTES);
+  if (st & 0x80) {                     // RXFIFO overflow: drop and restart
+    prev_have = 0;
+    setRxConfig();
     return 0;
   }
-  fifoRead(buf, C1101_PKTLEN);
-  flushFifo();
-  cmd(kSRX);
-  return C1101_PKTLEN;
+  uint8_t have = st & 0x7F;
+  if (have == 0) { prev_have = 0; return 0; }
+  if (have != prev_have) { prev_have = have; prev_ms = millis(); return 0; }
+
+  // Complete when the slot is full (noise fills the rest) or when the FIFO has
+  // stopped growing (the demod stopped at the real, shorter AX5043 frame).
+  bool full = (have >= C1101_PKTLEN);
+  bool stable = ((uint32_t)(millis() - prev_ms) >= 8);
+  if (!full && !stable) return 0;
+
+  uint8_t take = (have > C1101_PKTLEN) ? C1101_PKTLEN : have;
+  uint8_t tmp[C1101_PKTLEN];
+  radio.SPIreadRegisterBurst(RADIOLIB_CC1101_REG_FIFO, take, tmp);
+  last_rssi = readRssiDbm();
+  setRxConfig();                       // flush leftovers and re-arm RX
+  prev_have = 0;
+
+  // With 16/16 sync the detector locks on the first CC AA of the tag's 32-bit
+  // CC AA CC AA; the second CC AA is the first two FIFO bytes. Drop it.
+  uint8_t off = 0;
+  if (take >= 2 && tmp[0] == 0xCC && tmp[1] == 0xAA) off = 2;
+  uint8_t avail = (uint8_t)(take - off);
+  int n = (cap < avail) ? cap : avail;
+  memcpy(buf, tmp + off, (size_t)n);
+  return n;
 }
 
 bool sendFrame(const uint8_t* frame, uint8_t len) {
-  static uint8_t pkt[C1101_PKTLEN];
-  if (len > C1101_PKTLEN) return false;
-  memset(pkt, 0, sizeof pkt);
-  memcpy(pkt, frame, len);
-  toIdle();
-  flushFifo();
-  fifoWrite(pkt, C1101_PKTLEN);
-  cmd(kSTXON);
-  // Wait for TX_DONE (MARCSTATUS bit 4), up to ~5 ms.
-  for (int i = 0; i < 200; i++) {
-    if (rd(kMARCSTATUS) & 0x10) {
-      toIdle();
-      cmd(kSRX);
-      return true;
+  if (!radio_up) return false;
+
+  uint8_t buf[C1101_PKTLEN];
+  uint8_t n = 0;
+  for (uint8_t i = 0; i < kPreambleLen && n < sizeof buf; i++) buf[n++] = kPreambleByte;
+  for (uint8_t i = 0; i < sizeof kSync && n < sizeof buf; i++) buf[n++] = kSync[i];
+  if ((size_t)len > sizeof buf - n) return false;
+  memcpy(&buf[n], frame, len);
+  n = (uint8_t)(n + len);
+
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_TX);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL0, 0x00);  // fixed, no CRC
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTLEN, n);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL1, 0x00);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, 0x00);   // no preamble/sync
+  radio.SPIwriteRegisterBurst(RADIOLIB_CC1101_REG_FIFO, buf, n);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_TX);
+
+  bool ok = false;
+  uint32_t t0 = millis();
+  while ((uint32_t)(millis() - t0) < 50) {
+    uint8_t m = readStatus(RADIOLIB_CC1101_REG_MARCSTATE) & 0x1F;
+    if (m == RADIOLIB_CC1101_MARC_STATE_IDLE || m == RADIOLIB_CC1101_MARC_STATE_TX_END) {
+      ok = true;
+      break;
     }
-    delayMicroseconds(25);
+    delayMicroseconds(50);
   }
-  toIdle();
-  cmd(kSRX);
-  return false;
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_TX);
+  setRxConfig();
+  return ok;
 }
 
-int8_t lastRssi() {
-  // The CC1101's raw RSSI register; the dBm scaling factor is part-number and
-  // bandwidth dependent, so this is reported as-is and calibrated at bring-up.
-  return (int8_t)rd(kRSSI);
+void setSwitches(uint8_t sw1, uint8_t sw0) {
+  if (g_xl9555) {
+    uint8_t v = (uint8_t)(((sw0 & 1u) << 1) | (sw1 & 1u) | (1u << 3));  // rail on
+    Wire.beginTransmission(0x22); Wire.write(0x02); Wire.write(v); Wire.endTransmission();
+    return;
+  }
+#ifdef BOARD_T_EMBED
+  digitalWrite(kC1101Sw1, sw1 ? HIGH : LOW);
+  digitalWrite(kC1101Sw0, sw0 ? HIGH : LOW);
+#else
+  (void)sw1; (void)sw0;
+#endif
+}
+
+bool setModulation(uint8_t m) {
+  if (!radio_up) return false;
+  g_mod_format = (uint8_t)(m & 0x07);
+  setRxConfig();
+  return true;
+}
+
+bool setSync(uint8_t s1, uint8_t s0, uint8_t mode) {
+  if (!radio_up) return false;
+  g_sync_mode = (uint8_t)(mode & 0x07);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_SYNC1, s1);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_SYNC0, s0);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_mod_format << 4) | g_sync_mode));
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
+  return true;
+}
+
+bool setTune(float mhz, bool xtal27) {
+  if (!radio_up) return false;
+  if (!xtal27) {
+    radio.setFrequency(mhz);
+  } else {
+    // Program the FREQ word as if the crystal were 27 MHz, so a 27 MHz module
+    // actually lands on `mhz`. Rate/deviation stay 26-based, which is within the
+    // CC1101 bit-sync tolerance and irrelevant for an RSSI presence test.
+    uint32_t fw = (uint32_t)((double)mhz * 1.0e6 * 65536.0 / 27.0e6 + 0.5);
+    radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+    radio.SPIwriteRegister(RADIOLIB_CC1101_REG_FREQ2, (uint8_t)((fw >> 16) & 0xFF));
+    radio.SPIwriteRegister(RADIOLIB_CC1101_REG_FREQ1, (uint8_t)((fw >> 8) & 0xFF));
+    radio.SPIwriteRegister(RADIOLIB_CC1101_REG_FREQ0, (uint8_t)(fw & 0xFF));
+  }
+  setRxConfig();
+  return true;
+}
+
+// Read the RSSI register live. RadioLib's getRSSI() returns a cached value in
+// packet mode (only refresh()ed by readData(), which we do not use), so it would
+// always report raw 0 / -74 dBm. Read the status register directly instead.
+int8_t readRssiDbm() {
+  int16_t v = radio.SPIreadRegister(RADIOLIB_CC1101_REG_RSSI);
+  if (v >= 128) v -= 256;
+  return (int8_t)(v / 2 - 74);
+}
+
+// Tight blocking RSSI sampler: poll the RSSI register as fast as SPI allows for
+// `ms` and return the strongest value. A 100 kbit/s tag burst lasts a few ms, so
+// this catches it even when the main loop is busy.
+int8_t sampleRssiPeak(uint32_t ms) {
+  int8_t peak = -128;
+  uint32_t t0 = millis();
+  do {
+    int8_t r = readRssiDbm();
+    if (r > peak) peak = r;
+  } while ((uint32_t)(millis() - t0) < ms);
+  return peak;
+}
+
+// Raw capture with sync disabled: wait for carrier (RSSI), flush the noise, then
+// grab ~4 ms of the demodulated bit stream. Byte alignment is arbitrary, but the
+// 0x7E preamble lets us recover it offline.
+int rawCapture(uint8_t* out, int cap) {
+  if (!radio_up) return 0;
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL0, 0x02);   // infinite, no CRC/white
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL1, 0x00);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)(g_mod_format << 4)); // no sync
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
+  uint32_t t0 = millis();
+  bool sig = false;
+  while ((uint32_t)(millis() - t0) < 3500) {
+    if (readRssiDbm() > -60) { sig = true; break; }
+  }
+  int n = 0;
+  if (sig) {
+    radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);   // drop leading noise
+    delay(4);
+    uint8_t have = readStatus(RADIOLIB_CC1101_REG_RXBYTES) & 0x7F;
+    uint8_t tmp[64];
+    if (have > (uint8_t)sizeof tmp) have = sizeof tmp;
+    if (have > cap) have = (uint8_t)cap;
+    if (have) { radio.SPIreadRegisterBurst(RADIOLIB_CC1101_REG_FIFO, have, tmp); n = have; }
+    memcpy(out, tmp, n);
+  }
+  setRxConfig();
+  return n;
+}
+
+// Sync-disabled raw BIT capture: CC1101 synchronous serial mode outputs a bit
+// clock on GDO0 and data on GDO2. Sample on clock edges after carrier appears and
+// pack MSB-first bytes so we can inspect the real preamble/sync/bit order.
+int rawBits(uint8_t* out, int maxbytes) {
+  if (!radio_up) return 0;
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL0, 0x12);   // sync serial + infinite
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL1, 0x00);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG0, 0x0B);     // GDO0 = serial clock
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG2, 0x0C);     // GDO2 = serial data (sync)
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)(g_mod_format << 4)); // no sync
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
+
+  uint32_t t0 = millis();
+  bool sig = false;
+  while ((uint32_t)(millis() - t0) < 3500) {
+    if (readRssiDbm() > -60) { sig = true; break; }
+  }
+  int nb = 0;
+  if (sig) {
+    uint8_t acc = 0, cnt = 0;
+    bool last = digitalRead(kC1101Gdo0);
+    uint32_t t1 = micros();
+    while (nb < maxbytes && (uint32_t)(micros() - t1) < 6000) {
+      bool c = digitalRead(kC1101Gdo0);
+      if (!c && last) {          // falling edge
+        acc = (uint8_t)((acc << 1) | (digitalRead(kC1101Gdo2) ? 1 : 0));
+        if (++cnt == 8) { out[nb++] = acc; acc = 0; cnt = 0; }
+      }
+      last = c;
+    }
+  }
+  setRxConfig();
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG0, 0x2E);  // GDO0 high-Z
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG2, 0x0E);  // GDO2 carrier sense
+  return nb;
+}
+
+int8_t lastRssi() { return last_rssi; }
+int8_t rssiNow() { return radio_up ? readRssiDbm() : -128; }
+
+uint8_t fifoStat() { return radio_up ? (readStatus(RADIOLIB_CC1101_REG_RXBYTES) & 0x7F) : 0; }
+uint8_t marcStatus() { return radio_up ? readStatus(RADIOLIB_CC1101_REG_MARCSTATE) : 0; }
+uint8_t pktStatus() { return radio_up ? readStatus(RADIOLIB_CC1101_REG_PKTSTATUS) : 0; }
+bool hasXl9555() { return g_xl9555; }
+
+void diag(char* out, size_t cap) {
+  if (!radio_up) { snprintf(out, cap, "cc1101 down, err=%d\n", (int)last_error); return; }
+  uint32_t fw = ((uint32_t)radio.SPIreadRegister(RADIOLIB_CC1101_REG_FREQ2) << 16) |
+                ((uint32_t)radio.SPIreadRegister(RADIOLIB_CC1101_REG_FREQ1) << 8) |
+                 (uint32_t)radio.SPIreadRegister(RADIOLIB_CC1101_REG_FREQ0);
+  uint32_t khz = (uint32_t)(((uint64_t)fw * 26000ULL / (1ULL << 16) + 0));
+  snprintf(out, cap,
+           "diag freq=%06lx %lu.%03luMHz mdm4=%02x mdm3=%02x mdm2=%02x mdm1=%02x mdm0=%02x "
+           "dev=%02x mcs0=%02x mcs1=%02x pkt0=%02x pkt1=%02x pktlen=%u "
+           "marc=%02x pktst=%02x rssiraw=%u sw1=%d sw0=%d pwr=%d xl=%d\n",
+           (unsigned long)fw, (unsigned long)(khz / 1000), (unsigned long)(khz % 1000),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MDMCFG4),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MDMCFG3),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MDMCFG2),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MDMCFG1),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MDMCFG0),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_DEVIATN),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MCSM0),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_MCSM1),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_PKTCTRL0),
+           radio.SPIreadRegister(RADIOLIB_CC1101_REG_PKTCTRL1),
+           (unsigned)radio.SPIreadRegister(RADIOLIB_CC1101_REG_PKTLEN),
+           (unsigned)readStatus(RADIOLIB_CC1101_REG_MARCSTATE),
+           (unsigned)readStatus(RADIOLIB_CC1101_REG_PKTSTATUS),
+           (unsigned)readStatus(RADIOLIB_CC1101_REG_RSSI),
+#ifdef BOARD_T_EMBED
+           digitalRead(kC1101Sw1), digitalRead(kC1101Sw0), digitalRead(kC1101Power)
+#else
+           -1, -1, -1
+#endif
+           , g_xl9555 ? 1 : 0);
 }
 
 }  // namespace cc1101

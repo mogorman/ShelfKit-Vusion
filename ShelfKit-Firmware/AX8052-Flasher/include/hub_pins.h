@@ -28,6 +28,15 @@ static const int kC1101Gdo2  = 38;   // MODE_STATUS (debug)
 static const int kC1101Sw1   = 47;   // band select: 868 MHz = low
 static const int kC1101Sw0   = 48;   // band select: 868 MHz = high
 static const int kC1101Power = 15;   // CC1101 power rail: HIGH before SPI
+// The T-Embed shares one SPI bus (9/10/11) between the CC1101, the LCD and the
+// SD card. Their chip selects must be driven high or they contend on MISO and
+// the CC1101 reads back garbage / is not detected.
+static const int kDisplayCs  = 41;   // LCD CS, active low
+static const int kSdCardCs   = 13;   // TF card CS, active low
+// Optional onboard nRF24 shares the same SPI bus: CS=44, CE=43. Hold CS high and
+// CE low so it never drives MISO while we talk to the CC1101.
+static const int kNRF24Cs    = 44;
+static const int kNRF24Ce    = 43;
 #else
 // Quad-PSRAM DevKitC wiring (the original hub bench board).
 static const int kC1101Sck   = 11;

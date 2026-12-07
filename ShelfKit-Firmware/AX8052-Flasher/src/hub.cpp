@@ -46,19 +46,52 @@ void hex16(char* d, uint16_t v) { sprintf(d, "%04x", v); }
 void hex8(char* d, uint8_t v) { sprintf(d, "%02x", v); }
 
 // RX debug (bring-up): one line per raw radio packet when rx_verbose is on -
-// the first bytes, the signal level, and the disposition (ok / drop:*). Lets us
-// see whether the CC1101 is hearing the tags and, when a frame is dropped, which
-// check (len / crc / addr) rejected it. Counters always advance; the log line
-// only does when verbose.
+// the first bytes, the FIFO depth + radio state at the moment it was read, the
+// signal level, and the disposition (ok / drop:*). Lets us see whether the
+// CC1101 is hearing the tags and, when a frame is dropped, which check (len /
+// crc / addr) rejected it. Counters always advance; the log line only does when
+// verbose.
 uint32_t rx_raw = 0, rx_badlen = 0, rx_badcrc = 0, rx_badaddr = 0, rx_ok = 0;
 bool rx_verbose = false;
-void rx_dbg(const uint8_t* w, uint8_t n, const char* tag) {
+// Last-8 raw-capture ring: every post-sync slot is stored regardless of
+// verbose, so a one-shot dump (on RXdbg-on) shows what actually hit the radio
+// plus, per frame, the FIFO depth, MARCSTATE and PKTSTATUS (SFD/PQT/CRC bits).
+struct RxHist { uint8_t b[C1101_PKTLEN]; uint8_t n; uint8_t fifo; uint8_t marc; uint8_t pkt; int8_t rssi; };
+RxHist hist[8];
+uint8_t hist_i = 0;
+void hist_push(const uint8_t* w, uint8_t n, uint8_t fifo, uint8_t marc, uint8_t pkt) {
+  RxHist h;
+  h.n = (n > C1101_PKTLEN) ? C1101_PKTLEN : n;
+  memcpy(h.b, w, h.n);
+  h.fifo = fifo;
+  h.marc = marc;
+  h.pkt = pkt;
+  h.rssi = cc1101::lastRssi();
+  hist[hist_i] = h;
+  hist_i = (uint8_t)((hist_i + 1) & 7);
+}
+void rx_dbg(const uint8_t* w, uint8_t n, uint8_t fifo, uint8_t marc, uint8_t pkt, const char* tag) {
   if (!rx_verbose) return;
-  char b[8];
+  char b[64], t[3];
   out_put("RX ");
-  for (uint8_t i = 0; i < n && i < 12; i++) { hex8(b, w[i]); out_put(b); out_put(" "); }
-  snprintf(b, sizeof b, " rssi=%d %s", (int)cc1101::lastRssi(), tag);
+  for (uint8_t i = 0; i < n && i < C1101_PKTLEN; i++) { snprintf(t, sizeof t, "%02x", w[i]); out_put(t); out_put(" "); }
+  snprintf(b, sizeof b, " fifo=%d marc=%02X pkt=%02X rssi=%d %s", (int)fifo, (int)marc, (int)pkt, (int)cc1101::lastRssi(), tag);
   out_put(b); out_put("\n");
+}
+void dump_hist() {
+  char b[96], t[3];
+  out_put("RXHIST last8 (fifo=RXBYTES marc=MARCSTATE pkt=PKTSTATUS rssi=dBm):\n");
+  bool any = false;
+  for (int i = 0; i < 8; i++) {
+    const RxHist& h = hist[(hist_i + i) & 7];
+    if (h.n == 0) continue;
+    any = true;
+    out_put("  ");
+    for (uint8_t j = 0; j < h.n; j++) { snprintf(t, sizeof t, "%02x", h.b[j]); out_put(t); }
+    snprintf(b, sizeof b, " fifo=%d marc=%02X pkt=%02X rssi=%d\n", (int)h.fifo, (int)h.marc, (int)h.pkt, (int)h.rssi);
+    out_put(b);
+  }
+  if (!any) out_put("  (none captured yet)\n");
 }
 
 // ── the link layer (mirrors shelflink.c, polled instead of wtimer) ──────────
@@ -362,6 +395,81 @@ void host_line() {
   line_overflow = 0;
 }
 
+
+// ── bring-up sync sweep ─────────────────────────────────────────────────────
+// The CC1101 RX front end is confirmed (868.3 MHz, SW 0/1, ~-54 dBm), but the
+// tag's frames do not sync/parse. Try the plausible sync byte/bit orders and
+// detection modes and report post-sync captures, plausible lengths, and parses.
+struct SyncCfg { uint8_t mod, s1, s0, mode; const char* label; };
+const SyncCfg kSyncs[] = {
+  {0, 0xCC, 0xAA, 3, "CCAA/30"},
+  {0, 0xCC, 0xAA, 2, "CCAA/16"},
+  {0, 0xAA, 0xCC, 2, "AACC/16"},
+  {0, 0x33, 0x55, 2, "3355/16"},
+  {0, 0x55, 0x33, 2, "5533/16"},
+  {0, 0x33, 0x55, 3, "3355/30"},
+};
+const uint8_t kSyncN = sizeof(kSyncs) / sizeof(kSyncs[0]);
+uint8_t sync_i = 0;
+uint32_t sync_t = 0;
+uint32_t sync_frames = 0, sync_oklen = 0, sync_parsed = 0;
+int16_t sync_peak = -128;
+uint8_t sync_b[12]; uint8_t sync_bn = 0;
+bool sync_started = false;
+
+void sync_apply() {
+  const SyncCfg& c = kSyncs[sync_i];
+  cc1101::setSwitches(0, 1);
+  cc1101::setTune(868.3f, false);
+  cc1101::setModulation(c.mod);
+  cc1101::setSync(c.s1, c.s0, c.mode);
+  sync_frames = sync_oklen = sync_parsed = 0;
+  sync_peak = -128;
+  sync_bn = 0;
+  sync_t = millis();
+  char b[64];
+  snprintf(b, sizeof b, "SYNC %u/%u %s\n", (unsigned)(sync_i + 1), (unsigned)kSyncN, c.label);
+  out_put(b);
+}
+
+void sweep_step(uint32_t now) {
+  (void)now;
+  if (!sync_started) { sync_started = true; sync_i = 0; sync_apply(); }
+  uint32_t t = millis();
+  while ((uint32_t)(millis() - t) < 40) {
+    uint8_t wire[C1101_PKTLEN];
+    int got = cc1101::pollFrame(wire, sizeof wire);
+    if (got > 0) {
+      if (sync_frames == 0) {
+        sync_bn = (got > 12) ? 12 : (uint8_t)got;
+        memcpy(sync_b, wire, sync_bn);
+      }
+      sync_frames++;
+      uint8_t n = (uint8_t)(wire[0] + 2);
+      if (n >= SLF_WIRE_MIN && n <= SLF_WIRE_MAX && n <= (uint8_t)got) {
+        sync_oklen++;
+        uint16_t dst; uint8_t net; struct slf_frame f;
+        if (slf_wire_unpack(wire, n, &dst, &net, &f)) sync_parsed++;
+      }
+    }
+    int8_t p = cc1101::rssiNow();
+    if ((int16_t)p > sync_peak) sync_peak = p;
+  }
+  if ((uint32_t)(millis() - sync_t) >= 3000) {
+    const SyncCfg& c = kSyncs[sync_i];
+    char b[96];
+    snprintf(b, sizeof b, "  %s peak=%d fr=%lu len=%lu ok=%lu b=", c.label, (int)sync_peak,
+             (unsigned long)sync_frames, (unsigned long)sync_oklen, (unsigned long)sync_parsed);
+    out_put(b);
+    for (uint8_t j = 0; j < sync_bn; j++) { char t[3]; snprintf(t, sizeof t, "%02x", sync_b[j]); out_put(t); }
+    out_put("\n");
+    sync_i = (uint8_t)((sync_i + 1) % kSyncN);
+    sync_apply();
+  }
+}
+
+void sweep_reset() { sync_started = false; }
+
 // One main-loop step: host line, batch, link timeouts/retries, radio RX.
 void step() {
   uint32_t now = millis();
@@ -378,21 +486,32 @@ void step() {
     link_attempt();
   }
 
-  // Radio RX.
-  while (radio_up && cc1101::rxReady()) {
+  if (rx_verbose && radio_up) {
+    sweep_step(now);
+  } else {
+  // Radio RX. pollFrame() hands back one complete post-sync capture slot
+  // (C1101_PKTLEN bytes) or 0. The real AX5043 frame is the leading (len + 2)
+  // bytes; anything after that is receiver noise and is ignored.
+  while (radio_up) {
     uint8_t wire[C1101_PKTLEN];
-    int got = cc1101::readPacket(wire);
+    int got = cc1101::pollFrame(wire, sizeof wire);
+    if (got <= 0) break;
+    uint8_t fifo = cc1101::fifoStat();
+    uint8_t marc = cc1101::marcStatus();
+    uint8_t pkt  = cc1101::pktStatus();
     rx_raw++;
-    if (got < SLF_WIRE_MIN) continue;
-    // Fixed-length capture: the real frame is the first (len+2) bytes; the rest
-    // is padding (an AX5043 tag sends a shorter frame in the same 43-byte slot).
+    hist_push(wire, (uint8_t)got, fifo, marc, pkt);   // keep the last 8 for a dump
+    if (got < SLF_WIRE_MIN) { rx_badlen++; rx_dbg(wire, (uint8_t)got, fifo, marc, pkt, "drop:short"); continue; }
+    // [0] = length (counts itself + addr + slf, not CRC); real frame = len + 2.
     uint8_t n = (uint8_t)(wire[0] + 2);
-    if (n < SLF_WIRE_MIN || n > SLF_WIRE_MAX) { rx_badlen++; rx_dbg(wire, n, "drop:len"); continue; }
+    if (n < SLF_WIRE_MIN || n > SLF_WIRE_MAX || n > (uint8_t)got) {
+      rx_badlen++; rx_dbg(wire, (uint8_t)got, fifo, marc, pkt, "drop:len"); continue;
+    }
     uint16_t dst; uint8_t net; struct slf_frame f;
-    if (!slf_wire_unpack(wire, n, &dst, &net, &f)) { rx_badcrc++; rx_dbg(wire, n, "drop:crc"); continue; }
-    if (net != l_net || dst != HUB_NODE_ID) { rx_badaddr++; rx_dbg(wire, n, "drop:addr"); continue; }
+    if (!slf_wire_unpack(wire, n, &dst, &net, &f)) { rx_badcrc++; rx_dbg(wire, (uint8_t)got, fifo, marc, pkt, "drop:crc"); continue; }
+    if (net != l_net || dst != HUB_NODE_ID) { rx_badaddr++; rx_dbg(wire, (uint8_t)got, fifo, marc, pkt, "drop:addr"); continue; }
     rx_ok++;
-    rx_dbg(wire, n, "ok");   // software address+net filter passed; log before dispatch
+    rx_dbg(wire, n, fifo, marc, pkt, "ok");   // software address+net filter passed; log before dispatch
     Rx rx;
     rx.type = f.type; rx.flags = f.flags; rx.src = f.src; rx.seq = f.seq;
     rx.dlen = f.dlen; rx.data = f.data; rx.rssi = cc1101::lastRssi();
@@ -415,29 +534,30 @@ void step() {
     }
   }
 
-  // RSSI watch (bring-up): while RX debug is on, track the peak channel RSSI in
-  // each 500 ms window and print it when it's a real signal (~-50 dBm) rather
-  // than the idle noise floor (~-59 dBm). A tag transmitting in range shows up as
-  // a line with a much higher level - a sticky, catchable summary of the burst
-  // (a single 100 kbit/s frame is only ~3 ms, too brief to eyeball sample-by-sample).
-  // RSSI is independent of demod, so this works even if raw=0.
+  // RSSI watch (bring-up): while RX debug is on, sample the channel RSSI and
+  // print the peak every 2 s (and the capture count). A tag transmitting in
+  // range lifts the peak well above the ~-74 dBm floor; if the peak never moves
+  // the tag is not being heard at all (frequency, antenna path or TX), which is
+  // a different problem from a bad frame.
   static uint32_t rssi_s = 0, rssi_t = 0;
   static int16_t rssi_peak = -32768;
   if (rx_verbose && radio_up) {
-    if ((uint32_t)(now - rssi_s) >= 1) {          // sample at most ~1 kHz
-      int8_t r = cc1101::lastRssi();
+    if ((uint32_t)(now - rssi_s) >= 1) {          // sample ~1 kHz
+      int8_t r = cc1101::rssiNow();                // live channel RSSI (dBm)
       if ((int16_t)r > rssi_peak) rssi_peak = r;
       rssi_s = now;
     }
-    if ((uint32_t)(now - rssi_t) >= 500) {
-      if (rssi_peak > 24) {                        // ~-50 dBm: a real signal, not the floor
-        char b[40];
-        snprintf(b, sizeof b, "RSSI peak=%d (~%d dBm)\n", (int)rssi_peak, (int)rssi_peak - 74);
-        out_put(b);
-      }
+    if ((uint32_t)(now - rssi_t) >= 5000) {
+      char b[80];
+      snprintf(b, sizeof b, "RXSIG peak=%d dBm cs=%lu cap=%lu ok=%lu marc=%02X\n",
+               (int)rssi_peak, (unsigned long)cc1101::carrierEvents(),
+               (unsigned long)rx_raw, (unsigned long)rx_ok,
+               (unsigned)cc1101::marcStatus());
+      out_put(b);
       rssi_peak = -32768;
       rssi_t = now;
     }
+  }
   }
 
   if (blk_active && l_state == L_IDLE) batch_step();   // retry a busy batch frame
@@ -453,10 +573,17 @@ bool begin() {
   memset(peers, 0, sizeof peers);
   memset(prearmed, 0, sizeof prearmed);
   radio_up = cc1101::begin();
-  if (radio_up)
-    out_put("radio ok, listening\n");
-  else
-    out_put("radio init failed, no cc1101\n");
+  if (radio_up) {
+    char b[64];
+    snprintf(b, sizeof b, "radio ok, cc1101 part=%02x ver=%02x xl=%d, listening\n",
+             (unsigned)cc1101::partNumber(), (unsigned)cc1101::version(),
+             cc1101::hasXl9555() ? 1 : 0);
+    out_put(b);
+  } else {
+    char b[64];
+    snprintf(b, sizeof b, "radio init failed, no cc1101 (err=%d)\n", (int)cc1101::lastError());
+    out_put(b);
+  }
   log_banner();
   return radio_up;
 }
@@ -496,6 +623,41 @@ bool rxDebugToggle() {
            (unsigned long)rx_raw, (unsigned long)rx_badlen, (unsigned long)rx_badcrc,
            (unsigned long)rx_badaddr, (unsigned long)rx_ok);
   out_put(b);
+  if (rx_verbose) {
+    sweep_reset();   // start the bring-up sweep from config 0
+    {
+      cc1101::setSwitches(0, 1);
+      cc1101::setTune(868.3f, false);
+      cc1101::setModulation(0);
+      // Timestamped burst detector: tag = short bursts every ~2 s; a spur is continuous.
+      cc1101::setSwitches(0, 1);
+      cc1101::setTune(868.3f, false);
+      cc1101::setModulation(0);
+      uint32_t t0 = millis(); bool in = false; uint32_t bs = 0; int pk = -128; int n = 0;
+      while ((uint32_t)(millis() - t0) < 6000 && n < 8) {
+        int8_t r = cc1101::rssiNow();
+        if (!in && r > -70) { in = true; bs = (uint32_t)(millis() - t0); pk = r; }
+        else if (in) {
+          if (r > pk) pk = r;
+          if (r < -85) {
+            char b[64];
+            snprintf(b, sizeof b, "BURST t=%lu pk=%d dur=%lu\n",
+                     (unsigned long)bs, pk, (unsigned long)((uint32_t)(millis() - t0) - bs));
+            out_put(b); in = false; n++;
+          }
+        }
+      }
+    }
+    char d[320];
+    cc1101::diag(d, sizeof d);
+    out_put(d);
+    dump_hist();   // one-shot: dump the last 8 raw packets we captured
+  } else {
+    cc1101::setSwitches(0, 1);       // restore the 8683 band path
+    cc1101::setTune(868.3f, false);  // and the normal 26 MHz tuning
+    cc1101::setModulation(0);        // back to 2-FSK
+    cc1101::setSync(0xCC, 0xAA, 2);  // and CCAA 16/16
+  }
   return rx_verbose;
 }
 
