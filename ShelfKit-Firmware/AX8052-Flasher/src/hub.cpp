@@ -415,6 +415,28 @@ void step() {
     }
   }
 
+  // RSSI watch (bring-up): while RX debug is on, print the peak raw channel RSSI
+  // seen in each 500 ms window. A tag transmitting in range makes it jump well
+  // above the idle noise floor - which proves the CC1101 is hearing RF on 868.3
+  // even when the baseband isn't demodulating the frame (data-rate / sync / freq).
+  // RSSI is independent of demod, so this works even if raw=0.
+  static uint32_t rssi_s = 0, rssi_t = 0;
+  static int16_t rssi_peak = -32768;
+  if (rx_verbose && radio_up) {
+    if ((uint32_t)(now - rssi_s) >= 1) {          // sample at most ~1 kHz
+      int8_t r = cc1101::lastRssi();
+      if ((int16_t)r > rssi_peak) rssi_peak = r;
+      rssi_s = now;
+    }
+    if ((uint32_t)(now - rssi_t) >= 500) {
+      char b[40];
+      snprintf(b, sizeof b, "RSSI peak=%d (~%d dBm)\n", (int)rssi_peak, (int)rssi_peak - 74);
+      out_put(b);
+      rssi_peak = -32768;
+      rssi_t = now;
+    }
+  }
+
   if (blk_active && l_state == L_IDLE) batch_step();   // retry a busy batch frame
 }
 
@@ -435,6 +457,8 @@ bool begin() {
   log_banner();
   return radio_up;
 }
+
+void reannounce() { log_banner(); }
 
 void feed(const uint8_t* p, size_t n) {
   size_t i;

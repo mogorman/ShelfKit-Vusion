@@ -261,6 +261,7 @@ static void onEvent(WStype_t type, uint8_t* payload, size_t length) {
   switch (type) {
     case WStype_CONNECTED:
       wsConnected = true;
+      if (cc1101Mode()) hub::reannounce();   // a (re)attached server hears the banner without a 'V' probe
       break;
     case WStype_DISCONNECTED:
     case WStype_ERROR:

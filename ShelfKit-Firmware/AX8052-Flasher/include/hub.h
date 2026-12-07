@@ -50,6 +50,10 @@ namespace hub {
 // radio was not found (the hub still answers P/V and says "radio down").
 bool begin();
 
+// Reprint the boot banner into the output ring. Called when the WebSocket
+// (re)attaches so a freshly restarted server hears it without sending 'V'.
+void reannounce();
+
 // Feed bytes from the host (the server's line commands). Accumulates to a line.
 void feed(const uint8_t *p, size_t n);
 
