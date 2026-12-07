@@ -109,6 +109,12 @@ void tag_poll_soon(uint32_t seconds) __reentrant
 /* How long to wait before the next check-in, from the last result. */
 static uint32_t next_interval(void) __reentrant
 {
+#if SHELF_POLL_BRINGUP_S > 0
+    /* Bring-up: keep transmitting at a fixed rate regardless of replies, misses,
+     * weak RSSI or the hub's delay hint. */
+    last_interval = (uint16_t)SHELF_POLL_BRINGUP_S;
+    return (uint32_t)SHELF_POLL_BRINGUP_S;
+#else
     uint32_t interval = SHELF_POLL_INTERVAL_S;
     uint32_t uptime_s = wtimer0_curtime() / SHELFHW_TICKS_PER_S;
 
@@ -152,6 +158,7 @@ static uint32_t next_interval(void) __reentrant
         interval = ap_delay_s;
     last_interval = (interval > 0xFFFFUL) ? 0xFFFF : (uint16_t)interval;
     return interval;
+#endif
 }
 
 /* pow_q = pow_t wake-up-timer ticks in milliseconds (1000/512 = 125/64, 1000/640 = 125/80) */

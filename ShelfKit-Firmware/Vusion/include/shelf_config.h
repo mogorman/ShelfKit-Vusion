@@ -50,6 +50,15 @@
  * this rate (a poll is a few milliseconds of air). */
 #define SHELF_POLL_INTERVAL_S   120
 
+/* Bring-up override: force a fixed poll interval in seconds and ignore all of the
+ * adaptive backoff below (weak link, no-hub hourly/daily, active/cooldown, hub
+ * delay hint). 0 = normal scheduled/adaptive polling. A small value (e.g. 2) makes
+ * a tag transmit continuously for bench work / catching it with a new hub radio;
+ * build with `--define SHELF_POLL_BRINGUP_S=2` rather than editing this default. */
+#ifndef SHELF_POLL_BRINGUP_S
+#define SHELF_POLL_BRINGUP_S     0
+#endif
+
 /* How long the tag listens after each poll, in seconds. Everything the hub sends
  * (images, firmware, a new identity) follows a POLL, so this window is the only
  * time the tag can be reached. Longer = easier pushes, shorter = less RX time. */
