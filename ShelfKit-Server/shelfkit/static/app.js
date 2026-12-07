@@ -1303,9 +1303,10 @@ function renderTable(rows) {
 // ── fleet: the screen ──────────────────────────────────────────────────────
 function renderHeadline(all) {
   const hub = hubPane();
+  const hubIp = hub?.hub_ip ? ` · ${hub.hub_ip}` : "";
   const closed = hub && !hub.open;
   ui.fleetOpenHub.hidden = !closed;
-  ui.fleetOpenHub.textContent = hub?.port ? `Open hub port ${hub.port}` : "Set up the hub port";
+  ui.fleetOpenHub.textContent = hub?.port ? `Open hub port ${hub.port}${hubIp}` : "Set up the hub port";
 
   if (closed) {
     setText(ui.fleetHeadline, "The hub port is closed");
@@ -1318,7 +1319,7 @@ function renderHeadline(all) {
   if (!all.length) {
     setText(ui.fleetHeadline, "No tags heard yet");
     setClass(ui.fleetSubline, "subline");
-    setText(ui.fleetSubline, "The hub is listening.");
+    setText(ui.fleetSubline, `The hub is listening${hubIp}.`);
     return;
   }
   const quiet = all.filter((row) => row.quiet).length;
@@ -1341,7 +1342,7 @@ function renderHeadline(all) {
     setClass(ui.fleetSubline, "subline");
     setText(ui.fleetSubline, pending
       ? `${plural(pending, "command")} waiting for a tag to check in.`
-      : "Nothing needs you right now.");
+      : `Nothing needs you right now${hubIp}.`);
   }
 }
 
@@ -2468,9 +2469,10 @@ function renderHub() {
   renderPanes();
   const caps = state?.hub_caps || {};
   const pane = hubPane();
-  setText(ui.hubBanner, caps.banner || (pane?.open
+  const hubIp = pane?.hub_ip ? ` · ${pane.hub_ip}` : "";
+  setText(ui.hubBanner, (caps.banner || (pane?.open
     ? "Waiting for the hub's start-up banner."
-    : "Open the hub port to talk to your tags."));
+    : "Open the hub port to talk to your tags.")) + hubIp);
 
   const word = (value) => (value === true ? "Yes" : value === false ? "No" : "Unknown");
   const facts = [

@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import hubhost, prefs as prefs_mod
+from . import ws_bridge
 from .flasher import Flasher, axsdb_problem, resolve_axsdb
 from .hub_display import HubDisplay
 from .serial_link import DEFAULT_BAUD, PortSpec, SerialWorker, available_ports
@@ -181,6 +182,8 @@ class Pane:
             "key": self.key,
             "name": self.spec.name,
             "port": self.spec.port,
+            "hub_ip": (ws_bridge.bridge_peer_ip(self.spec.port)
+                       if ws_bridge.is_ws(self.spec.port) else None),
             "baud": self.spec.baud,
             "open": worker.is_open,
             "status": worker.status,

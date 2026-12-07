@@ -43,6 +43,13 @@ def bridge_for(spec: PortSpec) -> "WsBridge":
     return bridge
 
 
+def bridge_peer_ip(port: str) -> str | None:
+    """The hub address for this (ws) port, without creating a bridge for it."""
+    with _BRIDGES_LOCK:
+        bridge = _BRIDGES.get(port)
+    return bridge.peer_ip if bridge is not None else None
+
+
 class WsBridge:
     """A duck-typed serial port whose bytes travel over a WebSocket to an ESP32."""
 
@@ -63,6 +70,9 @@ class WsBridge:
         # Last-driven control levels, so a reopen re-asserts them.
         self._dtr = False
         self._rts = False
+        # The (ip, port) of the hub that last dialed in; shown so a hub that
+        # doesn't resolve by mDNS name can still be found by its address.
+        self._peer: tuple[str, int] | None = None
 
     # ── identity / configuration ───────────────────────────────────────────
     @staticmethod
@@ -72,6 +82,11 @@ class WsBridge:
 
     def set_spec(self, spec: PortSpec) -> None:
         self._spec = spec          # on a reopen only the baud has moved
+
+    @property
+    def peer_ip(self) -> str | None:
+        """The address of the hub that last connected, or None if it's not here."""
+        return self._peer[0] if self._peer else None
 
     # ── serial-port face ───────────────────────────────────────────────────
     @property
@@ -158,11 +173,13 @@ class WsBridge:
     def _accept_loop(self) -> None:
         while self._listener is not None:
             try:
-                client, _addr = self._listener.accept()
+                client, addr = self._listener.accept()
             except socket.timeout:
                 continue
             except OSError:
                 break
+            self._peer = addr
+            print(f"[ws_bridge] hub connected from {addr[0]}:{addr[1]}", flush=True)
             self._handle_connect(client)
 
     def _handle_connect(self, client: socket.socket) -> None:
@@ -221,6 +238,7 @@ class WsBridge:
             with self._conn_lock:
                 if self._conn is conn:        # a newer connection may have replaced us
                     self._conn = None
+                    self._peer = None
 
     def _control(self, name: str, value) -> None:
         with self._conn_lock:
