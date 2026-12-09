@@ -42,7 +42,7 @@ holes  = [[5.65, 0.0], [5.65, 3.5]];
 
 // Pogo pins (P50, 0.68 mm barrel)
 pin_barrel_d       = 0.68;
-pin_bore_d         = 1.44;   // doubled from 0.72; ream to fit actual pin
+pin_bore_d         = 2.88;   // doubled; ream to fit actual pin
 pin_tip_protrusion = 0.6;    // tips below the face; spring compresses on press
 puck_t             = 7.0;    // puck thickness
 
