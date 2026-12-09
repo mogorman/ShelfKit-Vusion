@@ -78,6 +78,7 @@ void setSwitches(uint8_t sw1, uint8_t sw0);
 bool setTune(float mhz, bool xtal27);
 bool setSync(uint8_t s1, uint8_t s0, uint8_t mode);
 bool setModulation(uint8_t m);
+bool setRxTuning(uint8_t bscfg, uint8_t foccfg, bool dc_off);
 
 // Blocking: strongest RSSI (dBm) seen over `ms` of fast polling.
 int8_t sampleRssiPeak(uint32_t ms);

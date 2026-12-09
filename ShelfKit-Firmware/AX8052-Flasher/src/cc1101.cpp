@@ -27,7 +27,7 @@ namespace {
 // 32-bit sync CC AA CC AA. A CC1101 can only auto-send an alternating 0xAA
 // preamble, so TX builds these bytes explicitly with the CC1101's own
 // preamble/sync transmission disabled (SYNC_MODE = 0).
-const uint8_t kPreambleByte = 0x7E;
+const uint8_t kPreambleByte = 0xAA;   // symmetric with the tag's new 0xAA preamble
 const uint8_t kPreambleLen = 14;
 const uint8_t kSync[4] = {0xCC, 0xAA, 0xCC, 0xAA};
 
@@ -42,6 +42,9 @@ int16_t last_error = RADIOLIB_ERR_NONE;
 bool g_xl9555 = false;
 uint8_t g_sync_mode = 0x03;
 uint8_t g_mod_format = 0x00;   // MDMCFG2 MOD_FORMAT: 0=2FSK, 1=GFSK, 7=MSK
+bool    g_dcfilt_off = false;
+uint8_t g_bscfg = 0x6C;        // captured from the radio at begin()
+uint8_t g_foccfg = 0x1D;
 
 // T-Embed CC1101 Plus uses a PCA9555/XL9555 I2C expander for the RF switch:
 // P00=SW1, P01=SW0, P03=shared 3V3 rail. On the non-Plus these are GPIO47/48.
@@ -71,7 +74,7 @@ void setRxConfig() {
   // filtering (the hub filters in software).
   radio.SPIwriteRegister(RADIOLIB_CC1101_REG_PKTCTRL1, 0x00);
   // 2-FSK, 30/32 repeated sync (SYNC_MODE = 3).
-  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_mod_format << 4) | g_sync_mode));
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_dcfilt_off?0x80:0) | (g_mod_format << 4) | g_sync_mode));
   // GDO2 = carrier sense (0x0E): presence latch for the RXdbg watch.
   radio.SPIwriteRegister(RADIOLIB_CC1101_REG_IOCFG2, 0x0E);
   // After a packet, go idle so the FIFO stops filling while we read it.
@@ -120,6 +123,10 @@ bool begin() {
 
   last_error = RADIOLIB_ERR_NONE;
   int16_t state = radio.begin(868.3f, 100.0f, 25.0f, 203.0f, 10, 16);
+  if (state == RADIOLIB_ERR_NONE) {
+    g_bscfg = radio.SPIreadRegister(RADIOLIB_CC1101_REG_BSCFG);
+    g_foccfg = radio.SPIreadRegister(RADIOLIB_CC1101_REG_FOCCFG);
+  }
   if (state != RADIOLIB_ERR_NONE) {
     last_error = state;
     radio_up = false;
@@ -232,6 +239,20 @@ void setSwitches(uint8_t sw1, uint8_t sw0) {
 #endif
 }
 
+bool setRxTuning(uint8_t bscfg, uint8_t foccfg, bool dc_off) {
+  if (!radio_up) return false;
+  g_bscfg = (bscfg == 0xFF) ? g_bscfg : bscfg;
+  g_foccfg = (foccfg == 0xFF) ? g_foccfg : foccfg;
+  g_dcfilt_off = dc_off;
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_BSCFG, g_bscfg);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_FOCCFG, g_foccfg);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_dcfilt_off?0x80:0) | (g_mod_format << 4) | g_sync_mode));
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
+  return true;
+}
+
 bool setModulation(uint8_t m) {
   if (!radio_up) return false;
   g_mod_format = (uint8_t)(m & 0x07);
@@ -245,7 +266,7 @@ bool setSync(uint8_t s1, uint8_t s0, uint8_t mode) {
   radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
   radio.SPIwriteRegister(RADIOLIB_CC1101_REG_SYNC1, s1);
   radio.SPIwriteRegister(RADIOLIB_CC1101_REG_SYNC0, s0);
-  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_mod_format << 4) | g_sync_mode));
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_MDMCFG2, (uint8_t)((g_dcfilt_off?0x80:0) | (g_mod_format << 4) | g_sync_mode));
   radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
   radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
   return true;

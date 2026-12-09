@@ -400,14 +400,18 @@ void host_line() {
 // The CC1101 RX front end is confirmed (868.3 MHz, SW 0/1, ~-54 dBm), but the
 // tag's frames do not sync/parse. Try the plausible sync byte/bit orders and
 // detection modes and report post-sync captures, plausible lengths, and parses.
-struct SyncCfg { uint8_t mod, s1, s0, mode; const char* label; };
+struct SyncCfg { uint8_t mod, s1, s0, mode, bscfg, foccfg; bool dc; const char* label; };
 const SyncCfg kSyncs[] = {
-  {0, 0xCC, 0xAA, 3, "CCAA/30"},
-  {0, 0xCC, 0xAA, 2, "CCAA/16"},
-  {0, 0xAA, 0xCC, 2, "AACC/16"},
-  {0, 0x33, 0x55, 2, "3355/16"},
-  {0, 0x55, 0x33, 2, "5533/16"},
-  {0, 0x33, 0x55, 3, "3355/30"},
+  {0, 0xCC, 0xAA, 3, 0xFF, 0xFF, false, "def"},
+  {0, 0xCC, 0xAA, 3, 0xFF, 0xFF, true,  "dcOff"},
+  {0, 0xCC, 0xAA, 3, 0x6F, 0xFF, false, "bs6F"},
+  {0, 0xCC, 0xAA, 3, 0x6F, 0xFF, true,  "bs6Fdc"},
+  {0, 0xCC, 0xAA, 3, 0x4C, 0xFF, false, "bs4C"},
+  {0, 0xCC, 0xAA, 3, 0x8C, 0xFF, false, "bs8C"},
+  {0, 0xCC, 0xAA, 3, 0xAC, 0xFF, false, "bsAC"},
+  {0, 0xCC, 0xAA, 3, 0xCC, 0xFF, false, "bsCC"},
+  {0, 0xCC, 0xAA, 3, 0xFF, 0x16, false, "fo16"},
+  {0, 0xCC, 0xAA, 3, 0xFF, 0x56, false, "fo56"},
 };
 const uint8_t kSyncN = sizeof(kSyncs) / sizeof(kSyncs[0]);
 uint8_t sync_i = 0;
@@ -423,6 +427,7 @@ void sync_apply() {
   cc1101::setTune(868.3f, false);
   cc1101::setModulation(c.mod);
   cc1101::setSync(c.s1, c.s0, c.mode);
+  cc1101::setRxTuning(c.bscfg, c.foccfg, c.dc);
   sync_frames = sync_oklen = sync_parsed = 0;
   sync_peak = -128;
   sync_bn = 0;
