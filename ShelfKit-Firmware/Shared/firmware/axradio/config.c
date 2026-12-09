@@ -13,7 +13,7 @@
 #define SHELF_TX_PREAMBLE 0xAA
 #endif
 #ifndef SHELF_RX_MATCH_PREAMBLE
-#define SHELF_RX_MATCH_PREAMBLE 0x7E
+#define SHELF_RX_MATCH_PREAMBLE 0xAA
 #endif
 
 // TX: fcarrier=868.300MHz dev= 25.000kHz br=100.000kBit/s pwr= 15.0dBm

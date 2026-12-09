@@ -15,7 +15,7 @@
     "../Shared/firmware/shelfhw/inc",
     "../Shared/firmware/shelflink/inc"
   ],
-  "defines": ["SHELF_WAKE_LPXOSC=1", "SHELF_FRC_CAL_GUARD=1", "SHELF_RADIO_IRQ_TIMEOUT=1", "SHELF_TX_PREAMBLE=0x7E", "SHELF_RX_MATCH_PREAMBLE=0xAA"],
+  "defines": ["SHELF_WAKE_LPXOSC=1", "SHELF_FRC_CAL_GUARD=1", "SHELF_RADIO_IRQ_TIMEOUT=1", "SHELF_TX_PREAMBLE=0xAA", "SHELF_RX_MATCH_PREAMBLE=0xAA"],
   "libraries": [
     "../Shared/lib"
   ],

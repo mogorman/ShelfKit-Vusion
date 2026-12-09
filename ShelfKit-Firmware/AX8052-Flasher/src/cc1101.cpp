@@ -27,7 +27,7 @@ namespace {
 // 32-bit sync CC AA CC AA. A CC1101 can only auto-send an alternating 0xAA
 // preamble, so TX builds these bytes explicitly with the CC1101's own
 // preamble/sync transmission disabled (SYNC_MODE = 0).
-const uint8_t kPreambleByte = 0x7E;   // the tag's RX preamble match
+const uint8_t kPreambleByte = 0xAA;   // all-0xAA fleet
 const uint8_t kPreambleLen = 14;
 const uint8_t kSync[4] = {0xCC, 0xAA, 0xCC, 0xAA};
 

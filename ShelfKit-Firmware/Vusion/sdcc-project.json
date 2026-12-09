@@ -22,7 +22,7 @@
   "defines": [
     "SHELF_WAKE_LPXOSC=1",
     "SHELF_TX_PREAMBLE=0xAA",
-    "SHELF_RX_MATCH_PREAMBLE=0x7E"
+    "SHELF_RX_MATCH_PREAMBLE=0xAA"
   ],
   "libraries": [
     "../Shared/lib"
