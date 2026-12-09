@@ -6,6 +6,16 @@
 #include <libmftypes.h>
 #include <libmfcrc.h>
 
+/* Per-target preamble: the tag transmits a CC1101-friendly 0xAA but listens
+ * for the hubs' 0x7E; the hubs transmit 0x7E (the tag's RX match) and match
+ * 0xAA (the tag's TX). Defaults are the tag values; Vusion-Hub overrides. */
+#ifndef SHELF_TX_PREAMBLE
+#define SHELF_TX_PREAMBLE 0xAA
+#endif
+#ifndef SHELF_RX_MATCH_PREAMBLE
+#define SHELF_RX_MATCH_PREAMBLE 0x7E
+#endif
+
 // TX: fcarrier=868.300MHz dev= 25.000kHz br=100.000kBit/s pwr= 15.0dBm
 // RX: fcarrier=868.300MHz bw=150.000kHz br=100.000kBit/s
 
@@ -106,8 +116,8 @@ __reentrantb void ax5043_set_registers(void) __reentrant
 	radio_write8(AX5043_REG_MATCH0PAT2     ,                              			0xCC);
 	radio_write8(AX5043_REG_MATCH0PAT1     ,                              			0xAA);
 	radio_write8(AX5043_REG_MATCH0PAT0     ,                              			0xCC);
-	radio_write8(AX5043_REG_MATCH1PAT1     ,                              			0xAA);
-	radio_write8(AX5043_REG_MATCH1PAT0     ,                              			0xAA);
+	radio_write8(AX5043_REG_MATCH1PAT1     ,                              			SHELF_RX_MATCH_PREAMBLE);
+	radio_write8(AX5043_REG_MATCH1PAT0     ,                              			SHELF_RX_MATCH_PREAMBLE);
 	radio_write8(AX5043_REG_MATCH1LEN      ,                              			0x8A);
 	radio_write8(AX5043_REG_MATCH1MAX      ,                              			0x0A);
 	radio_write8(AX5043_REG_TMGTXBOOST     ,                              			0x3E);
@@ -720,7 +730,7 @@ const uint16_t __code axradio_phy_preamble_wor_longlen = 47; // wor_longlen + wo
 const uint16_t __code axradio_phy_preamble_wor_len = 80;
 const uint16_t __code axradio_phy_preamble_longlen = 0;
 const uint16_t __code axradio_phy_preamble_len = 112;
-const uint8_t __code axradio_phy_preamble_byte = 0xaa;   // CC1101-friendly alternating preamble (was 0x7e)
+const uint8_t __code axradio_phy_preamble_byte = SHELF_TX_PREAMBLE;
 const uint8_t __code axradio_phy_preamble_flags = 0x38;
 const uint8_t __code axradio_phy_preamble_appendbits = 0;
 const uint8_t __code axradio_phy_preamble_appendpattern = 0x00;
