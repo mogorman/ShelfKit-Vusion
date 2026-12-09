@@ -1,100 +1,111 @@
 // Vusion 2.6" (UU340) pogo-pin programmer — hand-held puck
-// Contact pads on the component side of the tag; press onto the pad row by hand.
-// 0.68 mm (P50) pogo pins. Wires solder to the exposed tails on top.
 //
-// OpenSCAD 2021.01.  Render:  openscad -o puck.stl vusion-pogo-programmer.scad
+// Contacts the test pads on the COMPONENT side of the tag. You press the puck
+// onto the pad cluster by hand; the two locator posts drop into the 1.8 mm
+// alignment holes. Only the 9 wired pads get pins; the "NO Connect" pads are
+// skipped. 0.68 mm (P50) pogo pins, wires solder to the tails on top.
+//
+// Layout matches the board photo:
+//   group 1 (left), rows x cols 3x2,   group 2 (right), rows x cols 3x3,
+//   two 1.8 mm holes in one middle column of two rows.
+// Coordinates below are (x, y) in mm, (0,0) = group-1 top-left (NO Connect) pad.
+//   x -> right, y -> down toward the board's bottom edge.
+//
+// OpenSCAD 2021.01.   openscad -o puck.stl vusion-pogo-programmer.scad
 // Part to show/export: "puck", "ghost", or "both".
-//
-// Coordinate frame: x = along the pad row (+x to the right),
-// y = across the row, z = up (body above the board, pads at z = 0).
 
 /* ============================ EDIT HERE ============================ */
 
-// Pad row (component side). Order left -> right as printed on the board.
-pitch        = 2.0;   // mm between adjacent pads
-pad_d        = 1.2;   // test-pad diameter
-gap_3v3_data = 5.5;    // +3V3 -> DATA centre-to-centre (the 1.8 mm holes sit in this gap)
+pitch = 2.0;      // mm, pad grid pitch (both axes)
+pad_d = 1.2;      // test-pad diameter
+X2    = 9.4;      // group-2 column offset from group 1 (mm), measured from photo
+g2_dy = 0.0;      // group-2 row offset (mm); photo shows ~-0.15, negligible
 
-pads = [
-  ["RX",                      0.0],
-  ["TX",              1 * pitch],
-  ["DBG_ENA",         2 * pitch],
-  ["RST",             3 * pitch],
-  ["PB3",             4 * pitch],
-  ["3V3",             5 * pitch],
-  ["DATA",   5 * pitch + gap_3v3_data],
-  ["CLK",    6 * pitch + gap_3v3_data],
-  ["GND",    7 * pitch + gap_3v3_data]
+// Connected pads only (9).  (row,col) -> (x,y):
+//   group 1: x = col*2, y = row*2
+//   group 2: x = X2 + col*2, y = g2_dy + row*2
+signals = [
+  ["RX",      1 * pitch, 0 * pitch],              // row0 col1
+  ["TX",      0 * pitch, 1 * pitch],              // row1 col0
+  ["DBG_ENA", 1 * pitch, 1 * pitch],              // row1 col1
+  ["RST",     0 * pitch, 2 * pitch],              // row2 col0
+  ["PB3",     1 * pitch, 2 * pitch],              // row2 col1
+  ["3V3",     X2 + 0 * pitch, g2_dy + 0 * pitch], // row0 col0
+  ["DATA",    X2 + 0 * pitch, g2_dy + 2 * pitch], // row2 col0
+  ["CLK",     X2 + 1 * pitch, g2_dy + 2 * pitch], // row2 col1
+  ["GND",     X2 + 2 * pitch, g2_dy + 2 * pitch]  // row2 col2
 ];
 
+// Two 1.8 mm alignment holes: one column, two rows (photo-measured).
+hole_d = 1.8;
+holes  = [[5.65, 0.0], [5.65, 3.5]];
+
 // Pogo pins (P50, 0.68 mm barrel)
-pin_barrel_d      = 0.68;
-pin_bore_d        = 0.72;   // barrel + press fit; ream with a 0.72 mm drill
-pin_tip_protrusion = 0.6;   // tips stick out below the face (spring compresses on press)
-puck_t            = 7.0;    // puck thickness
+pin_barrel_d       = 0.68;
+pin_bore_d         = 0.72;   // barrel + press fit; ream with 0.72 mm drill
+pin_tip_protrusion = 0.6;    // tips below the face; spring compresses on press
+puck_t             = 7.0;    // puck thickness
 
-// Locator posts into the two 1.8 mm PCB holes.
-// Measure the hole centres on your board, set post_xy and posts = true.
-// post_xy is in the same frame as pads (mm): [[x,y],[x,y]].
-posts           = false;
-post_d          = 1.7;      // prints as ~1.6, fits a 1.8 mm hole
-post_protrusion = 2.5;      // how far below the face the posts reach
-post_root       = 2.0;      // how far the posts grow up into the puck
-post_xy         = [[0,0],[0,0]];   // TODO: measure, e.g. [[11.0,1.5],[13.0,1.5]]
+// Locator posts (go into the 1.8 mm holes)
+post_d          = 1.7;       // ~1.6 printed, fits 1.8 hole
+post_protrusion = 2.5;
+post_root       = 2.0;
 
-// Puck body
-end_margin     = 2.5;
-side_margin    = 4.0;   // body width is 2x this; shift body_y_offset to clear parts above the row
-body_y_offset  = 0.0;   // +y = toward the board interior (components); -y = toward board edge
-corner_r       = 1.0;
-chamfer        = 0.5;
+// Body margins
+mx    = 2.5;                 // beyond pads in x
+my_lo = 1.2;                 // toward board interior (components are above this)
+my_hi = 2.0;                 // toward board bottom edge (open)
+corner_r = 1.0;
+chamfer  = 0.5;
 
-part = "puck";   // "puck" | "ghost" | "both"
+part = "puck";               // "puck" | "ghost" | "both"
 
 /* =================================================================== */
 
 $fn = 64;
 
-// ---- sanity checks -------------------------------------------------
-assert(len(pads) == 9, "expected 9 pads");
-assert(posts == false || post_xy[0] != post_xy[1], "set the two post positions");
-echo(str("pads: ", len(pads)));
-echo(str("pitch (want 2.0): ", pads[1][1] - pads[0][1]));
-echo(str("3V3->DATA (want 5.5): ", pads[6][1] - pads[5][1]));
-echo(str("DBG_ENA->GND: ", pads[8][1] - pads[2][1]));
+assert(len(signals) == 9, "expected 9 wired pads");
 
-minx = pads[0][1];
-maxx = pads[len(pads) - 1][1];
-row_span = maxx - minx;
-body_l = row_span + 2 * end_margin;
-body_w = 2 * side_margin;
-cx = (minx + maxx) / 2;
+all_x = concat([for (s = signals) s[1]], [for (h = holes) h[0]]);
+all_y = concat([for (s = signals) s[2]], [for (h = holes) h[1]]);
+xmin  = min(all_x) - mx;
+xmax  = max(all_x) + mx;
+ymin  = min(all_y) - my_lo;
+ymax  = max(all_y) + my_hi;
+body_l = xmax - xmin;
+body_w = ymax - ymin;
+cx = (xmin + xmax) / 2;
+cy = (ymin + ymax) / 2;
+
+echo(str("wired pads: ", len(signals)));
+echo(str("DBG_ENA->GND c2c: ", sqrt(pow(signals[8][1] - signals[2][1], 2) + pow(signals[8][2] - signals[2][2], 2))));
+echo(str("3V3->DATA c2c: ", sqrt(pow(signals[6][1] - signals[5][1], 2) + pow(signals[6][2] - signals[5][2], 2))));
+echo(str("overall width (outer): ", max(all_x) - min(all_x) + pad_d));
+echo(str("hole spacing: ", sqrt(pow(holes[1][0] - holes[0][0], 2) + pow(holes[1][1] - holes[0][1], 2))));
 
 module rounded_prism(l, w, h, r) {
-  hull() {
+  hull()
     for (x = [-l/2 + r, l/2 - r], y = [-w/2 + r, w/2 - r])
       translate([x, y, 0]) cylinder(h = h, r = r);
-  }
 }
 
 module puck() {
   difference() {
     union() {
-      translate([cx, body_y_offset, 0])
+      translate([cx, cy, 0])
         rounded_prism(body_l, body_w, puck_t, corner_r);
 
-      if (posts)
-        for (p = post_xy)
-          translate([p[0], p[1], -post_protrusion])
-            cylinder(h = post_protrusion + post_root, d = post_d);
+      for (h = holes)
+        translate([h[0], h[1], -post_protrusion])
+          cylinder(h = post_protrusion + post_root, d = post_d);
     }
 
-    // pin bores + top lead-in chamfer
-    for (p = pads) {
-      translate([p[1], 0, -1])
+    for (s = signals) {
+      // pin bore through the puck
+      translate([s[1], s[2], -1])
         cylinder(h = puck_t + 2, d = pin_bore_d);
-      // top countersink for easy insertion
-      translate([p[1], 0, puck_t - chamfer])
+      // top lead-in countersink
+      translate([s[1], s[2], puck_t - chamfer])
         cylinder(h = chamfer + 0.01, d1 = pin_bore_d, d2 = pin_bore_d + 0.5);
     }
   }
@@ -102,18 +113,17 @@ module puck() {
 
 module ghost() {
   color("darkgreen", 0.35)
-    translate([cx, body_y_offset, -0.8])
+    translate([cx, cy, -0.8])
       rounded_prism(body_l, body_w, 0.6, corner_r);
   color("gold")
-    for (p = pads)
-      translate([p[1], 0, 0]) cylinder(h = 0.05, d = pad_d);
-  if (posts)
-    color("black")
-      for (p = post_xy)
-        translate([p[0], p[1], 0]) cylinder(h = 0.05, d = 1.8);
+    for (s = signals)
+      translate([s[1], s[2], 0]) cylinder(h = 0.05, d = pad_d);
+  color("black")
+    for (h = holes)
+      translate([h[0], h[1], 0]) cylinder(h = 0.05, d = hole_d);
   color("silver", 0.6)
-    for (p = pads)
-      translate([p[1], 0, -pin_tip_protrusion])
+    for (s = signals)
+      translate([s[1], s[2], -pin_tip_protrusion])
         cylinder(h = puck_t + pin_tip_protrusion, d = pin_barrel_d);
 }
 
