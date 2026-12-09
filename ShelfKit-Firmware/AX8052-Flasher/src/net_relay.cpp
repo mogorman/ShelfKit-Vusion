@@ -248,9 +248,19 @@ static long jsonNum(const String& s, const char* key) {
   return s.substring(at + 1).toInt();
 }
 
+// Current relayed UART rate. A baud change must end() first: re-beginning an
+// already-open ESP32 UART can leave it on the old rate.
+static uint32_t uartBaud = 115200;
+static void setUartBaud(uint32_t baud) {
+  if (baud == uartBaud) return;
+  Serial1.end();
+  Serial1.begin(baud, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  uartBaud = baud;
+}
+
 static void applyControl(const String& s) {
   long baud = jsonNum(s, "baud");
-  if (baud > 0) Serial1.begin(baud, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
+  if (baud > 0) setUartBaud((uint32_t)baud);
   long boot = jsonNum(s, "boot");
   if (boot >= 0) digitalWrite(kPinBoot, boot ? kBootActive : kBootIdle);
   long reset = jsonNum(s, "reset");
@@ -272,8 +282,19 @@ static void onEvent(WStype_t type, uint8_t* payload, size_t length) {
       if (looksLikeControl(payload, length)) {
         applyControl(String((const char*)payload, length));
       } else if (length) {
-        if (cc1101Mode()) hub::feed(payload, length);   // the ESP is the hub
-        else Serial1.write(payload, length);            // relay to the AX8052 hub
+        if (cc1101Mode()) {
+          hub::feed(payload, length);                   // the ESP is the hub
+        } else {
+          Serial1.write(payload, length);               // relay to the AX8052 hub
+          // The AX8052 serial bootloader's 'R' runs the application, which
+          // re-inits its UART at 115200 immediately. Switch now so its boot
+          // banner is captured at the right rate; the server's reopen-baud
+          // arrives too late and would leave it reading garbage.
+          if (length == 1 && payload[0] == 'R' && uartBaud == 38400) {
+            Serial1.flush();
+            setUartBaud(115200);
+          }
+        }
       }
       break;
     default:
