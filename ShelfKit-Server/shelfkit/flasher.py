@@ -492,5 +492,13 @@ class Flasher:
         self._advance("run")
         time.sleep(0.1)
         ser.write(b"R")
+        # The application re-inits its UART at 115200 as soon as 'R' runs it, so
+        # move the port now (after the byte is out) instead of waiting for the
+        # reopen; otherwise the app's boot banner is read at 38400 and is garbage.
+        try:
+            ser.flush()
+            ser.baudrate = 115200
+        except (OSError, ValueError, AttributeError):
+            pass
         time.sleep(0.1)
         return "ok", None
