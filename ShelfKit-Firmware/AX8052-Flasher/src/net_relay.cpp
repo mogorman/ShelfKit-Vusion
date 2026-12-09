@@ -102,6 +102,21 @@ static void serve_uart_page() {
 static const int kBootIdle = 1, kBootActive = 0;
 static const int kResetIdle = 1, kResetActive = 0;
 
+// The host drives these through boot/reset control frames. They must be OUTPUTS
+// while asserted (a digitalWrite on an INPUT pin drives nothing, so the
+// bootloader never saw BOOT low and the app kept running). Release back to a
+// pull-up so BOOT/PB3 is free for the tag's NFC field-detect in normal use.
+static void driveBoot(int level) {
+  pinMode(kPinBoot, OUTPUT);
+  digitalWrite(kPinBoot, level);
+}
+static void releaseBoot(void) { pinMode(kPinBoot, INPUT_PULLUP); }
+static void driveReset(int level) {
+  pinMode(kPinResetN, OUTPUT);
+  digitalWrite(kPinResetN, level);
+}
+static void releaseReset(void) { pinMode(kPinResetN, INPUT_PULLUP); }
+
 // ── persist / load ───────────────────────────────────────────────────────────
 static void saveCfg() { prefs.putBytes("c", &cfg, sizeof cfg); }
 
@@ -207,20 +222,22 @@ static void doRestart() {
 }
 
 static void doDeviceReset() {               // pulse the hub's RESET_N (comes back in firmware)
-  digitalWrite(kPinResetN, kResetIdle);
-  digitalWrite(kPinResetN, kResetActive);
+  driveReset(kResetIdle);
+  driveReset(kResetActive);
   delay(100);
-  digitalWrite(kPinResetN, kResetIdle);
+  driveReset(kResetIdle);
+  releaseReset();
 }
 
 static void doEnterBootloader() {           // hold BOOT through a reset (the flasher's recipe)
-  digitalWrite(kPinResetN, kResetIdle);
-  digitalWrite(kPinBoot, kBootActive);
-  digitalWrite(kPinResetN, kResetActive);
+  driveReset(kResetIdle);
+  driveBoot(kBootActive);
+  driveReset(kResetActive);
   delay(100);
-  digitalWrite(kPinResetN, kResetIdle);
+  driveReset(kResetIdle);
   delay(100);
-  digitalWrite(kPinBoot, kBootIdle);
+  driveBoot(kBootIdle);
+  releaseBoot();
 }
 
 static void doFactoryReset() {
@@ -262,9 +279,15 @@ static void applyControl(const String& s) {
   long baud = jsonNum(s, "baud");
   if (baud > 0) setUartBaud((uint32_t)baud);
   long boot = jsonNum(s, "boot");
-  if (boot >= 0) digitalWrite(kPinBoot, boot ? kBootActive : kBootIdle);
+  if (boot >= 0) {
+    if (boot) driveBoot(kBootActive);
+    else { driveBoot(kBootIdle); releaseBoot(); }
+  }
   long reset = jsonNum(s, "reset");
-  if (reset >= 0) digitalWrite(kPinResetN, reset ? kResetActive : kResetIdle);
+  if (reset >= 0) {
+    if (reset) driveReset(kResetActive);
+    else { driveReset(kResetIdle); releaseReset(); }
+  }
 }
 
 static void onEvent(WStype_t type, uint8_t* payload, size_t length) {
@@ -354,10 +377,10 @@ void net_init(void) {
   loadCfg();
   ws.onEvent(onEvent);
 
-  // Leave the hub running: BOOT in its run state (a later reset runs the app),
-  // and do NOT pulse RESET_N here -- the hub is left as it was; the flasher's
-  // debug reset is a separate, explicit operation.
+  // Leave the hub running: BOOT and RESET_N released (a later reset runs the
+  // app). applyControl switches them to outputs only while a flash drives them.
   pinMode(kPinBoot, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT_PULLUP);
 
   if (cfg.configured) {
     connectWifi();

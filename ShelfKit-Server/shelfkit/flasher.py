@@ -61,6 +61,11 @@ RE_RUN = re.compile(r"^\s*Run\s+program", re.I)
 AXSDB_NAMES = ("axsdb.exe", "axsdb")
 
 
+def _printable(text: str) -> str:
+    """Keep only printable ASCII; a wrong-baud reply is otherwise unreadable noise."""
+    return "".join(ch for ch in text if 32 <= ord(ch) < 127).strip()
+
+
 def resolve_axsdb(setting: str) -> tuple[str | None, bool]:
     """Find axsdb from the Settings value. Returns (path or None, found by itself).
 
@@ -439,19 +444,21 @@ class Flasher:
         # BOOT reads high, so releasing it before '?' lets the app steal the reset
         # and the banner never comes (worse over the hub's WS, whose round-trip is
         # far longer than a direct serial port). _run_serial's reopen releases it.
-        serial_link._set_line(ser, "rts", False)
-        serial_link._set_line(ser, "dtr", True)
-        serial_link._set_line(ser, "rts", True)
-        time.sleep(0.1)
-        serial_link._set_line(ser, "rts", False)
-        time.sleep(0.1)
-
         banner = ""
-        for _ in range(3):
+        for attempt in range(3):
+            # BOOT low through a reset pulse enters the serial bootloader. Redo
+            # the whole dance on each attempt: if the first reset raced the app
+            # or the line was noisy, a fresh pulse is what recovers it.
+            serial_link._set_line(ser, "rts", False)
+            serial_link._set_line(ser, "dtr", True)
+            serial_link._set_line(ser, "rts", True)
+            time.sleep(0.1)
+            serial_link._set_line(ser, "rts", False)
+            time.sleep(0.1)              # the bootloader starts at 38400
             self._drain(ser)
             ser.write(b"?")
             time.sleep(0.1)
-            banner = self._read_line(ser, 1.0)
+            banner = _printable(self._read_line(ser, 1.0))
             if banner:
                 self._say(f"Banner: {banner}")
             if "Bootloader" in banner:
@@ -459,7 +466,8 @@ class Flasher:
         else:
             return "failed", ("The chip didn't answer as a bootloader"
                               + (f" (it said: {banner})" if banner else "")
-                              + ". Check the cable, the power, and that DTR is wired to BOOT.")
+                              + ". Check the cable, the power, and that BOOT/RESET are "
+                                "wired to the firmware pins.")
         self._step("connect", "running", banner)
         if self._cancel.is_set():
             return "cancelled", None
@@ -500,5 +508,6 @@ class Flasher:
             ser.baudrate = 115200
         except (OSError, ValueError, AttributeError):
             pass
+        serial_link._set_line(ser, "dtr", False)   # release BOOT; the app owns PB3 now
         time.sleep(0.1)
         return "ok", None
