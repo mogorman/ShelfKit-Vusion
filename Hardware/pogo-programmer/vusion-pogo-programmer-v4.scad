@@ -1,133 +1,119 @@
 // Vusion 2.6" (UU340) pogo programmer — v4
 //
-// Based on v2 (same pin placement, same 1.8 mm guide posts) but the plate stack
-// is held by an external two-jaw clamp (idea from ~/Downloads/header_holder -
-// clamp.stl). The two jaws sit on +/-Y, span the plates for their full height,
-// and are pulled together by 2x M3x30 screws in the X-end tabs -> squeezes the
-// plates along Y and grips the pins.
+// Compact carrier (v3-style): 4 plates stacked 1/2/2/1 mm = 6 mm, 3 rows at
+// 2 mm pitch (y = 0, 2, 4), pins down. Guide pegs live ON the plates (no base).
+// A two-piece STRAP on +/-Y clamps the plates; its X-end tabs are extended so
+// the M3 head/insert holes are fully surrounded (no broken-out wall).
 //
-// The jaws' inner faces are set to the stack width + a small tolerance
-// (y_fit); tightening the screws closes that gap (the "a bit tight" grip).
-// The end tabs put the screws just outside the plate length so they never pass
-// through the pin field.
+// Pin/peg placement matches v2 / the board:
+//   row0 y=0 : RX, +3V3
+//   row1 y=2 : TX, DBG_ENA
+//   row2 y=4 : RST, PB3, DATA, CLK, GND
+//   guide pegs (1.8 mm board holes): (5.65, 0) and (5.65, 3.5)
 //
 // Parts (render one at a time):
-//   plateA plateB plateC plateD  -> comb plates (open half-grooves)
-//   base / base_print            -> locator base with the 1.8 mm guide posts
-//   clamp_head                   -> -Y jaw: M3 clearance + head counterbore
-//   clamp_nut                    -> +Y jaw: M3 heat-set insert pockets
-//   assembly                     -> ghost of everything (not for print)
+//   plate1 plate2 plate3 plate4  -> carrier plates (pegs split across interfaces)
+//   strap_head                   -> -Y strap: M3 clearance + head counterbore
+//   strap_nut                    -> +Y strap: M3 heat-set inserts
+//   assembly                     -> ghost (not for print)
 //
-// Hardware: 9x 0.68 mm pogo pins, 2x M3x30, 2x M3 heat-set inserts,
-//           2x 2 mm dowels (plate alignment).
+// Hardware: 9x 0.68 mm pins, 2x M3 x ~20, 2x M3 heat-set inserts, 2x 1 mm dowels.
 //
-// OpenSCAD 2021.01.  openscad -D 'part="plateB"' -o plateB.stl this.scad
+// OpenSCAD 2021.01.  openscad -D 'part="plate2"' -o plate2.stl this.scad
 
 /* ============================ EDIT HERE ============================ */
 
-pin_d      = 0.68;
-ch         = 0.68;   // half-groove channel dia (=pin; 0.64-0.66 for grip)
-tip        = 1.0;
-travel     = 2.0;
-pin_len    = 14.0;
+pin_d    = 0.68;
+ch       = 0.68;
+tip      = 1.0;
+pin_len  = 14.0;
 
+cap_t      = 1.0;    // outer plate thickness
 row_pitch  = 2.0;
-plate_h    = 7.0;
-end_t      = 6.5;
-base_t     = 2.0;
+carrier_h  = 8.0;    // full height (strap supports this)
+carrier_l  = 15.24;  // header-seat length
 
-xm         = -6.0;
-xM         = 18.5;
+row0_x = [2.0, 9.4];
+row1_x = [0.0, 2.0];
+row2_x = [0.0, 2.0, 9.4, 11.4, 13.4];
 
-dowel_y_x   = [5.0, 7.8];
-dowel_d     = 2.05;
-z_dowel_off = 1.6;
+pegs     = [[5.65, 0.0], [5.65, 3.5]];  // board guide holes (x,y)
+peg_d    = 1.6;
+peg_prot = 2.5;
 
-row0 = [2.0, 9.4];
-row1 = [0.0, 2.0];
-row2 = [0.0, 2.0, 9.4, 11.4, 13.4];
-sig  = [[2,0],[0,2],[2,2],[0,4],[2,4],[9.4,0],[9.4,4],[11.4,4],[13.4,4]];
+dowel_x  = [3.5, 7.5];   // along-Y alignment dowels (pin-free x)
+dowel_d  = 1.0;
+dowel_z  = 4.0;
 
-hole_d    = 1.8;
-post_d    = 1.6;
-post_prot = 2.5;
-hole_xy   = [[5.65, 0.0], [5.65, 3.5]];
-base_hole_d = 0.9;
-
-// clamp
-cw         = 5.0;    // jaw thickness (Y)
-y_fit      = 0.25;   // total width tolerance across the stack
-tab        = 4.0;    // X-end tab length holding the screws
-bolt_clear = 3.4;    // M3 clearance
+// strap
+y_fit      = 0.25;   // width tolerance across the stack
+cw         = 4.0;    // strap thickness
+tab        = 8.0;    // X-end extension so the M3 holes are fully surrounded
+bolt_clear = 3.4;
 head_d     = 6.0;
 head_depth = 2.5;
 insert_d   = 4.2;
-insert_depth = 3.5;
-insert_recess = 1.0;
+insert_depth = 2.5;
+insert_recess = 0.8;
 insert_cb  = 5.0;
 
-flip_x = true;       // mirror across X (matches the board, as in v2)
+flip_x = true;
 
-part = "assembly";   // assembly | plateA..D | base | base_print | clamp_head | clamp_nut
+part = "assembly";  // assembly | plate1..4 | strap_head | strap_nut
 
 /* =================================================================== */
 
 $fn = 48;
 
-stack_x = xM - xm;
-stack_y = (2*row_pitch + end_t) - (-end_t);
-yA = -end_t - y_fit/2;                     // -Y jaw inner face
-yB = (2*row_pitch + end_t) + y_fit/2;       // +Y jaw inner face
-zs = base_t + plate_h/2;                    // screw axis height
-xs = [xm - tab/2, xM + tab/2];              // screw X positions (in the tabs)
+x0  = (carrier_l - 13.4) / 2;    // 0.92 -> carrier x from -x0 .. 13.4+x0
+cx0 = -x0;
+cx1 = 13.4 + x0;
 
-assert(len(sig) == 9, "expected 9 pads");
+yA = -cap_t - y_fit/2;                    // -Y strap inner face (stack bottom = -cap_t)
+yB = 2*row_pitch + cap_t + y_fit/2;        // +Y strap inner face (stack top = 4+cap_t)
+zs = carrier_h/2;
+xs = [cx0 - tab/2, cx1 + tab/2];
+
 assert(ch >= pin_d - 0.06 && ch <= pin_d + 0.10, "channel dia out of range");
-assert(insert_depth + insert_recess <= cw, "insert deeper than the jaw");
-for (sx = xs) for (s = sig)
-  assert(abs(sx - s[0]) > bolt_clear/2 + ch/2 + 0.3, "clamp screw too close to a pin");
+assert(insert_depth + insert_recess <= cw, "insert deeper than strap");
+echo(str("carrier ", carrier_l, " x ", yB - yA, " (fit ", y_fit, ") x ", carrier_h));
+echo(str("guide pegs: ", pegs));
+echo(str("strap tab: ", tab, "  screw xs: ", xs));
 
-echo(str("pins: ", len(sig), "  stack: ", stack_x, " x ", stack_y, " x ", plate_h));
-echo(str("clamp inner width Y: ", yB - yA, " (stack ", stack_y, ", fit ", y_fit, ")"));
-echo(str("pin: ", pin_len, " mm, tail above plates: ", pin_len - (tip + base_t + plate_h)));
-
-// ---- comb plates ---------------------------------------------------
-module comb_plate(ya, yb, faces, zb) {
-  difference() {
-    translate([xm, ya, zb]) cube([xM - xm, yb - ya, plate_h]);
-    for (f = faces) for (x = f[1])
-      translate([x, f[0], zb - 0.6]) cylinder(h = plate_h + 1.2, d = ch);
-    for (dx = dowel_y_x)
-      translate([dx, ya - 0.1, zb + z_dowel_off]) rotate([-90,0,0])
-        cylinder(h = (yb - ya) + 0.2, d = dowel_d);
+// ---- plates (pegs are clipped into each plate's Y slab) ------------
+module clipped_peg(px, py, ya, yb) {
+  intersection() {
+    translate([px, py, -peg_prot]) cylinder(h = peg_prot + 0.05, d = peg_d);
+    translate([-100, ya, -50]) cube([100 + cx1 + 50, yb - ya, 100]);  // Y slab
   }
 }
 
-module plateA(zb) { comb_plate(-end_t, 0, [[0.0, row0]], zb); }
-module plateB(zb) { comb_plate(0, row_pitch, [[0.0, row0], [row_pitch, row1]], zb); }
-module plateC(zb) { comb_plate(row_pitch, 2*row_pitch, [[row_pitch, row1], [2*row_pitch, row2]], zb); }
-module plateD(zb) { comb_plate(2*row_pitch, 2*row_pitch + end_t, [[2*row_pitch, row2]], zb); }
-
-// ---- base ----------------------------------------------------------
-module base() {
-  bx0 = xm - 2.0; bx1 = xM + 2.0;
-  by0 = -8.0;     by1 = 11.5;
-  difference() {
-    union() {
-      translate([bx0, by0, 0]) cube([bx1 - bx0, by1 - by0, base_t]);
-      for (h = hole_xy)
-        translate([h[0], h[1], -post_prot]) cylinder(h = post_prot + 0.1, d = post_d);
+module comb_plate(ya, yb, faces) {
+  union() {
+    difference() {
+      translate([cx0, ya, 0]) cube([carrier_l, yb - ya, carrier_h]);
+      for (f = faces) for (x = f[1])
+        translate([x, f[0], -0.6]) cylinder(h = carrier_h + 1.2, d = ch);
+      for (dx = dowel_x)
+        translate([dx, ya - 0.1, dowel_z]) rotate([-90,0,0])
+          cylinder(h = (yb - ya) + 0.2, d = dowel_d);
     }
-    for (s = sig)
-      translate([s[0], s[1], -0.1]) cylinder(h = base_t + 0.2, d = base_hole_d);
+    for (pg = pegs)
+      if (pg[1] > ya - peg_d/2 && pg[1] < yb + peg_d/2)
+        clipped_peg(pg[0], pg[1], ya, yb);
   }
 }
 
-// ---- clamp jaws ----------------------------------------------------
-module clamp_head(zb) {   // -Y jaw, screws enter from its outer face
-  zc = zb + plate_h/2;
+module plate1() { comb_plate(-cap_t, 0, [[0.0, row0_x]]); }
+module plate2() { comb_plate(0, row_pitch, [[0.0, row0_x], [row_pitch, row1_x]]); }
+module plate3() { comb_plate(row_pitch, 2*row_pitch, [[row_pitch, row1_x], [2*row_pitch, row2_x]]); }
+module plate4() { comb_plate(2*row_pitch, 2*row_pitch + cap_t, [[2*row_pitch, row2_x]]); }
+
+// ---- strap ---------------------------------------------------------
+module strap_head() {   // -Y jaw, screws enter from its outer face
+  zc = zs;
   difference() {
-    translate([xm - tab, yA - cw, zb]) cube([stack_x + 2*tab, cw, plate_h]);
+    translate([cx0 - tab, yA - cw, 0]) cube([(cx1 + tab) - (cx0 - tab), cw, carrier_h]);
     for (sx = xs) {
       translate([sx, yA - cw - 0.1, zc]) rotate([-90,0,0])
         cylinder(h = cw + 0.2, d = bolt_clear);
@@ -137,10 +123,10 @@ module clamp_head(zb) {   // -Y jaw, screws enter from its outer face
   }
 }
 
-module clamp_nut(zb) {    // +Y jaw, heat-set inserts open toward the stack
-  zc = zb + plate_h/2;
+module strap_nut() {    // +Y jaw, inserts open toward the stack
+  zc = zs;
   difference() {
-    translate([xm - tab, yB, zb]) cube([stack_x + 2*tab, cw, plate_h]);
+    translate([cx0 - tab, yB, 0]) cube([(cx1 + tab) - (cx0 - tab), cw, carrier_h]);
     for (sx = xs) {
       translate([sx, yB, zc]) rotate([-90,0,0])
         cylinder(h = insert_recess + 0.1, d = insert_cb);
@@ -153,32 +139,30 @@ module clamp_nut(zb) {    // +Y jaw, heat-set inserts open toward the stack
 // ---- visualization -------------------------------------------------
 module pins_ghost() {
   color("silver", 0.7)
-    for (s = sig)
-      translate([s[0], s[1], -tip]) cylinder(h = pin_len, d = pin_d);
+    for (x = row0_x) translate([x, 0, -tip]) cylinder(h = pin_len, d = pin_d);
+  color("silver", 0.7)
+    for (x = row1_x) translate([x, 2, -tip]) cylinder(h = pin_len, d = pin_d);
+  color("silver", 0.7)
+    for (x = row2_x) translate([x, 4, -tip]) cylinder(h = pin_len, d = pin_d);
   color("orange", 0.7)
-    for (dx = dowel_y_x)
-      translate([dx, -end_t - 0.1, base_t + z_dowel_off]) rotate([-90,0,0])
-        cylinder(h = stack_y + 0.2, d = dowel_d);
+    for (dx = dowel_x) translate([dx, -cap_t - 0.1, dowel_z]) rotate([-90,0,0])
+      cylinder(h = (yB - yA) + 0.2, d = dowel_d);
 }
 
 module assembly() {
-  base();
-  plateA(base_t); plateB(base_t); plateC(base_t); plateD(base_t);
-  clamp_head(base_t); clamp_nut(base_t);
+  plate1(); plate2(); plate3(); plate4();
+  strap_head(); strap_nut();
   pins_ghost();
 }
 
 module selected() {
   if (part == "assembly") assembly();
-  else if (part == "plateA") plateA(0);
-  else if (part == "plateB") plateB(0);
-  else if (part == "plateC") plateC(0);
-  else if (part == "plateD") plateD(0);
-  else if (part == "base") base();
-  else if (part == "base_print")
-    translate([0, 0, base_t]) rotate([180, 0, 0]) base();
-  else if (part == "clamp_head") clamp_head(0);
-  else if (part == "clamp_nut") clamp_nut(0);
+  else if (part == "plate1") plate1();
+  else if (part == "plate2") plate2();
+  else if (part == "plate3") plate3();
+  else if (part == "plate4") plate4();
+  else if (part == "strap_head") strap_head();
+  else if (part == "strap_nut") strap_nut();
 }
 
 if (flip_x) mirror([1, 0, 0]) selected();
