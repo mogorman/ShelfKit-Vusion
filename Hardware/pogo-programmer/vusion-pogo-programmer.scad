@@ -42,19 +42,19 @@ holes  = [[5.65, 0.0], [5.65, 3.5]];
 
 // Pogo pins (P50, 0.68 mm barrel)
 pin_barrel_d       = 0.68;
-pin_bore_d         = 2.88;   // doubled; ream to fit actual pin
+pin_bore_d         = 1.45;   // doubled; ream to fit actual pin
 pin_tip_protrusion = 0.6;    // tips below the face; spring compresses on press
-puck_t             = 7.0;    // puck thickness
+puck_t             = 13.0;    // puck thickness
 
 // Locator posts (go into the 1.8 mm holes)
-post_d          = 1.7;       // ~1.6 printed, fits 1.8 hole
-post_protrusion = 2.5;
+post_d          = 1.25;       // ~1.6 printed, fits 1.8 hole
+post_protrusion = 2;
 post_root       = 2.0;
 
 // Body margins
 mx    = 2.5;                 // beyond pads in x
-my_lo = 1.2;                 // toward board interior (components are above this)
-my_hi = 2.0;                 // toward board bottom edge (open)
+my_lo = 2;                 // toward board interior (components are above this)
+my_hi = 2;                 // toward board bottom edge (open)
 corner_r = 1.0;
 chamfer  = 0.5;
 
