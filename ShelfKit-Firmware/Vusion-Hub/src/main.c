@@ -382,6 +382,11 @@ static void log_banner(void)
     log_puts(" net ");
     log_hex8(SHELF_NET_ID);
     log_puts(" dump=1 batch=1 show=1");
+#if defined(SHELF_TX_PREAMBLE) && defined(SHELF_RX_MATCH_PREAMBLE)
+    log_puts(" pre=");
+    log_hex8(SHELF_TX_PREAMBLE);
+    log_hex8(SHELF_RX_MATCH_PREAMBLE);
+#endif
     log_puts(" fw=");
     log_dec(SHELF_FW_MAJOR);
     log_puts(".");
@@ -611,7 +616,7 @@ void main(void)
         log_dec(axradio_get_pllrange());
         log_puts(", listening");
         log_nl();
-        shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
+        shelfhw_led_boot_signature();
     }
 #endif
 

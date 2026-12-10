@@ -111,6 +111,11 @@ void shelfhw_led(uint8_t led, uint8_t on);
  * followed by an immediate off bakes the panel behind it. */
 void shelfhw_led_pulse(uint8_t led, uint16_t ms);
 
+/* Boot signature for an all-0xAA radio build: blue, red, green, then two white
+ * pulses. Falls back to the single blue boot pulse when the preamble is not 0xAA.
+ * Blocking, boot only (~0.9 s). */
+void shelfhw_led_boot_signature(void);
+
 /* Unrecoverable error: repeat a short pulse on led and never return. Used
  * instead of latching an LED on, for the same heat reason. */
 void shelfhw_fatal(uint8_t led);

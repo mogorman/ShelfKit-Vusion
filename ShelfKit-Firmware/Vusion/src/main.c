@@ -587,6 +587,11 @@ void main(void)
     log_puts(" net ");
     log_hex8(SHELF_NET_ID);
     log_puts(" dump=1");
+#if defined(SHELF_TX_PREAMBLE) && defined(SHELF_RX_MATCH_PREAMBLE)
+    log_puts(" pre=");
+    log_hex8(SHELF_TX_PREAMBLE);
+    log_hex8(SHELF_RX_MATCH_PREAMBLE);
+#endif
     log_puts(" fw=");
     log_dec(SHELF_FW_MAJOR);
     log_puts(".");
@@ -614,11 +619,16 @@ void main(void)
     log_puts("radio ok, pll rng=");
     log_dec(axradio_get_pllrange());
     log_puts(", polling every ");
+#if SHELF_POLL_BRINGUP_S > 0
+    log_dec((uint16_t)SHELF_POLL_BRINGUP_S);
+    log_puts(" s (bringup)");
+#else
     log_dec(SHELF_POLL_INTERVAL_S);
     log_puts(" s");
+#endif
     log_nl();
     shelfhw_log_boot_done();
-    shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
+    shelfhw_led_boot_signature();
 
     poll_timer.handler = poll_cb;
     /* The first poll after any reset - power-up, OTA update, watchdog - carries the firmware

@@ -165,7 +165,8 @@ the panel into a visible blob on the frame, so every indication is one bounded f
 
 | LED | Where | Meaning |
 |---|---|---|
-| blue | hub + tag | one flash at boot, when the radio came up |
+| blue→red→green→white→white | hub + tag | 0xAA-fleet boot signature (blue, red, green, then two white flashes) |
+| blue | hub + tag | one flash at boot when the preamble is not the all-0xAA build |
 | green | hub | a tag announced itself (one flash per `POLL` line) |
 | green | tag | an image transfer is starting (`BEGIN`) |
 | red | hub + tag | error: repeating flash if radio init failed; on the tag one flash per failed poll |

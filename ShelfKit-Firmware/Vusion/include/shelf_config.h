@@ -54,9 +54,12 @@
  * adaptive backoff below (weak link, no-hub hourly/daily, active/cooldown, hub
  * delay hint). 0 = normal scheduled/adaptive polling. A small value (e.g. 2) makes
  * a tag transmit continuously for bench work / catching it with a new hub radio;
- * build with `--define SHELF_POLL_BRINGUP_S=2` rather than editing this default. */
+ * build with `--define SHELF_POLL_BRINGUP_S=2` rather than editing this default
+ * when you can. */
 #ifndef SHELF_POLL_BRINGUP_S
-#define SHELF_POLL_BRINGUP_S     0
+/* TEMPORARY BENCH: fixed 5 s check-in for the 0xAA fleet bring-up. Set back to 0
+ * (or delete this override) to restore adaptive polling. */
+#define SHELF_POLL_BRINGUP_S     5
 #endif
 
 /* How long the tag listens after each poll, in seconds. Everything the hub sends

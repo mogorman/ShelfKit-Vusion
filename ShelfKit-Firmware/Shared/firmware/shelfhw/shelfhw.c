@@ -142,6 +142,36 @@ void shelfhw_led_pulse(uint8_t led, uint16_t ms)
     shelfhw_led(led, 0);
 }
 
+#if defined(SHELF_TX_PREAMBLE) && (SHELF_TX_PREAMBLE == 0xAA) \
+    && defined(SHELF_RX_MATCH_PREAMBLE) && (SHELF_RX_MATCH_PREAMBLE == 0xAA)
+static void led_gap(uint16_t ms)
+{
+    while (ms--)
+        delay(1000);
+}
+
+/* 0xAA-fleet boot signature: blue, red, green, white, white. */
+void shelfhw_led_boot_signature(void)
+{
+    static const uint8_t __code seq[5] = {
+        SHELFHW_LED_BLUE, SHELFHW_LED_RED, SHELFHW_LED_GREEN,
+        SHELFHW_LED_WHITE, SHELFHW_LED_WHITE
+    };
+    uint8_t i;
+
+    for (i = 0; i < 5; i++) {
+        shelfhw_led_pulse(seq[i], SHELFHW_LED_PULSE_MS);
+        if (i != 4)
+            led_gap(150);
+    }
+}
+#else
+void shelfhw_led_boot_signature(void)
+{
+    shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
+}
+#endif
+
 void shelfhw_fatal(uint8_t led)
 {
     uint16_t i;

@@ -6,9 +6,9 @@
 #include <libmftypes.h>
 #include <libmfcrc.h>
 
-/* Per-target preamble: the tag transmits a CC1101-friendly 0xAA but listens
- * for the hubs' 0x7E; the hubs transmit 0x7E (the tag's RX match) and match
- * 0xAA (the tag's TX). Defaults are the tag values; Vusion-Hub overrides. */
+/* Per-target preamble. The whole fleet (tag, Vusion-Hub and CC1101) now uses
+ * 0xAA for both TX and RX match, so the defaults below are the steady state and
+ * a project may still override them with -D. */
 #ifndef SHELF_TX_PREAMBLE
 #define SHELF_TX_PREAMBLE 0xAA
 #endif

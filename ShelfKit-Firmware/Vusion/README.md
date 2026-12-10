@@ -19,9 +19,9 @@ poll timer (SHELF_POLL_INTERVAL_S) ─► POLL ─► hub
              ACK per chunk, then refresh the panel, log "img done busy=…", sleep
 ```
 
-- **`src/main.c`** — the loop: poll, log the result, sleep until the next tick. Blue LED pulses once
-  at boot; a green pulse marks the start of an image reception; red is reserved for failures
-  (`shelfhw_led_pulse`, 50 ms).
+- **`src/main.c`** — the loop: poll, log the result, sleep until the next tick. At boot an
+  all-0xAA build shows blue, red, green, then two white flashes; a green pulse marks the start
+  of an image reception; red is reserved for failures (`shelfhw_led_pulse`, 50 ms).
 - **`src/img_rx.c`** — the receiving side: on DATA, powers the panel rail, brings the panel up from
   deep sleep, writes each chunk into the controller as it arrives (there is no room to buffer a
   frame), refreshes, and logs `img done busy=N S.Ss` so you can see whether the glass reacted.
@@ -288,8 +288,8 @@ Other consequences:
 - The panel needs its **supply on and a settle** before the init sequence, and the refresh needs a
   generous BUSY timeout (`epd_cmd_wait(0x12, …, 3000, 60000)`); a short one makes a slow but healthy
   refresh look like a failure.
-- LEDs: 50 ms bounded pulses only (blue boot, green on reception start, red for errors). Holding an
-  LED on at 3.3 V is how these boards get hot.
+- LEDs: 50 ms bounded pulses only (0xAA boot signature, green on reception start, red for errors).
+  Holding an LED on at 3.3 V is how these boards get hot.
 
 ## Known gaps
 
