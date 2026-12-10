@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Export all printable parts of vusion-pogo-programmer-v4.scad as STL.
+# Export all printable parts of vusion-pogo-programmer-v5.scad as STL.
 # 4 carrier plates + the two strap pieces.
 set -euo pipefail
 
 cd "$(dirname "$0")"
-SCAD="vusion-pogo-programmer-v4.scad"
+SCAD="vusion-pogo-programmer-v5.scad"
 OUT="stl"
 mkdir -p "$OUT"
 
