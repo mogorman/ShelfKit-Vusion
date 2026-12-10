@@ -44,8 +44,9 @@
 pin_d      = 0.68;   // pogo barrel dia
 ch         = 0.68;   // channel dia: =pin for a snug clamp, 0.64-0.66 for interference grip,
                      // 0.72 + a dab of CA if your printer runs small
-tip        = 0.8;    // pin tip protrusion below the base bottom
-pin_len    = 12.0;   // your pogo pin overall length (must be long enough, see echo)
+tip        = 1.0;    // rest protrusion below the base (compresses when pressed)
+travel     = 2.0;    // pogo pin travel; tip must stay below this so it can't bottom out
+pin_len    = 14.0;   // pogo pin overall length (14 mm pin, 2 mm travel)
 
 row_pitch  = 2.0;
 plate_h    = 7.0;    // comb plate height (z)
@@ -103,7 +104,9 @@ echo(str("3V3->DATA c2c: ", sqrt(pow(sig[6][0]-sig[5][0],2)+pow(sig[6][1]-sig[5]
 echo(str("overall width outer: ", 13.4 - 0.0 + 1.2));
 echo(str("hole spacing: ", 3.5));
 echo(str("tail above comb: ", pin_len - (tip + base_t + plate_h), " mm (want > 0)"));
+echo(str("pin: ", pin_len, " mm, travel ", travel, ", rest protrusion ", tip, ", usable compression ", travel - tip));
 assert(pin_len - (tip + base_t + plate_h) > 0, "pogo pin too short for the stack");
+assert(tip < travel - 0.2, "tip protrusion too large: pin would bottom out before the base seats");
 
 // ---- comb plate ----------------------------------------------------
 module comb_plate(ya, yb, faces, bolt_mode, head_cb, zb) {
