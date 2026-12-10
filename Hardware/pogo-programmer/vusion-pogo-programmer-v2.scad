@@ -180,11 +180,14 @@ module assembly() {
 }
 
 // ---- output --------------------------------------------------------
-if (part == "assembly") assembly();
-else if (part == "plateA") plateA(0);
-else if (part == "plateB") plateB(0);
-else if (part == "plateC") plateC(0);
-else if (part == "plateD") plateD(0);
-else if (part == "base") base();
-else if (part == "base_print")
-  translate([0, 0, base_t]) rotate([180, 0, 0]) base();
+// mirror across x (left<->right) for every part
+mirror([1, 0, 0]) {
+  if (part == "assembly") assembly();
+  else if (part == "plateA") plateA(0);
+  else if (part == "plateB") plateB(0);
+  else if (part == "plateC") plateC(0);
+  else if (part == "plateD") plateD(0);
+  else if (part == "base") base();
+  else if (part == "base_print")
+    translate([0, 0, base_t]) rotate([180, 0, 0]) base();
+}
