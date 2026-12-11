@@ -725,6 +725,7 @@ static void cmd_write(uint16_t addr, const uint8_t* data, uint32_t len) {
       return;
     }
     off += n;
+    yield();   /* keep the ESP32 loopTask watchdog fed during a bulk write */
   }
   // t= is the firmware's own elapsed time for this block. The host compares it
   // to its wall clock: if the host waits 40s but t~1s, the stall is the USB-CDC
