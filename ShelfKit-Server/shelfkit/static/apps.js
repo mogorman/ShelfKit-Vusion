@@ -14,7 +14,7 @@
  * preview is fetched again only when something could have changed it.
  */
 (function () {
-  const APPS_POLL_MS = 5000;
+  const APPS_POLL_MS = 30000;
   const A = {
     list: null,             // /api/inkapps
     data: null,             // /api/inkapps/data for the picked app
