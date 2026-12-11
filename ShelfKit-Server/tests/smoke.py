@@ -10,6 +10,8 @@ before and would break silently otherwise:
 
 * the Editor's render path (`POST /api/preview`, and the restore-on-start thread
   that calls the same function),
+* the Editor's upload and delete, and the rule that serial and OTA flashing only
+  take `-code-` images,
 * a service label being drawn, rendered and pushed as an image,
 * an ordinary image push,
 * the stored preview coming back after a restart.
@@ -19,6 +21,7 @@ Exit code 0 = everything passed.
 
 from __future__ import annotations
 
+import base64
 import json
 import sys
 import tempfile
@@ -664,11 +667,20 @@ def main() -> int:
             return get("/api/state")["flash"]
 
         hex_lines = [":020000040000FA", ":10000000" + "00" * 16 + "F0", ":00000001FF"]
-        app_hex = tmp / "tag-app.hex"
+        app_hex = tmp / "tag-app-code-latest.hex"   # the serial bootloader only takes -code- images
         app_hex.write_text("\n".join(hex_lines) + "\n")
+        plain_hex = tmp / "tag-plain-test.hex"
+        plain_hex.write_text("\n".join(hex_lines) + "\n")
         full_hex = tmp / "tag-full-test.hex"
         full_hex.write_text("\n".join(hex_lines) + "\n")
         tag_pane = app.keys[1]
+
+        try:
+            post("/api/flash", {"method": "serial", "path": str(plain_hex), "pane": tag_pane})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 409
+        check("a serial flash refuses a non-code image", refused)
 
         started = post("/api/flash", {"method": "serial", "path": str(app_hex), "pane": tag_pane})
         check("a serial flash starts", started.get("ok") is True, started)
@@ -784,6 +796,36 @@ def main() -> int:
         check("a serial flash on the other port runs beside a busy hub",
               wait_flash()["result"] == "ok")
         app.sending = False
+
+        # the editor: upload and delete images
+        kept_image = get("/api/state")["image"]["path"]
+        png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16).decode()
+        up = post("/api/image/upload", {"dir": str(tmp), "name": "shot.png", "data": png})
+        check("an image uploads into the picker's folder",
+              up["result"]["ok"] is True and (tmp / "shot.png").is_file(), up)
+        check("the upload is usable in the editor",
+              post("/api/image", {"path": str(tmp / "shot.png")})["image"]["name"] == "shot.png")
+        try:
+            post("/api/image/delete", {"path": str(app_hex)})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 400
+        check("a delete refuses a non-image", refused)
+        down = post("/api/image/delete", {"path": str(tmp / "shot.png")})
+        check("an image deletes",
+              down["result"]["ok"] is True and not (tmp / "shot.png").exists(), down)
+        check("deleting the picked image clears the editor",
+              get("/api/state")["image"] is None)
+        post("/api/image", {"path": kept_image})   # put the editor back for the restart check
+        try:
+            post("/api/image/upload", {"dir": str(tmp), "name": "bad.png", "data": "!!!"})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 400
+        check("a bad upload is refused", refused)
+        guard = app.flash_firmware(0x0100, str(plain_hex))
+        check("OTA refuses a non-code image",
+              guard["ok"] is False and "-code-" in guard["error"], guard)
 
         # serial ports are settings too
         shown = get("/api/state")["prefs"]

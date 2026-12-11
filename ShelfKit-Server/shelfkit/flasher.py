@@ -111,6 +111,8 @@ def same_port(a: str, b: str) -> bool:
 
 def hex_kind(name: str) -> str:
     low = name.lower()
+    if "-code-" in low:
+        return "code"
     if "-full-" in low:
         return "full"
     if "bootloader" in low:
@@ -245,6 +247,12 @@ class Flasher:
                         "error": f"{file.name} has no bootloader in it, and the debugger erases "
                                  "the whole chip first. Flash a *-full-* image, or confirm "
                                  "that you want the bootloader gone."}
+        elif kind != "code":
+            # The serial bootloader flashes the app over an existing bootloader and decodes
+            # the 0x0000 reset jump to set 0xD7FE; any other image shape breaks the chip.
+            return {"ok": False,
+                    "error": f"The serial bootloader only takes a *-code-* image ({file.name} "
+                             "is not one). Use the debugger for a full or plain image."}
         pane = None
         if method == "serial":
             pane = app.panes.get(pane_key or "")

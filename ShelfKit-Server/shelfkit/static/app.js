@@ -282,6 +282,8 @@ const ui = {
   pickerUp: $("picker-up"),
   pickerDir: $("picker-dir"),
   pickerList: $("picker-list"),
+  pickerUpload: $("picker-upload"),
+  pickerUploadFile: $("picker-upload-file"),
   pickerCancel: $("picker-cancel"),
 
   portOptions: $("port-options"),
@@ -2078,12 +2080,27 @@ function sizeText(bytes) {
   return `${bytes} B`;
 }
 
-function pickerItem(name, size, folder, onClick) {
-  const row = el("button", `picker-item${folder ? " folder" : ""}`);
-  row.type = "button";
-  row.append(el("span", null, name));
-  if (size) row.append(el("span", "size", size));
-  row.addEventListener("click", onClick);
+function pickerItem(name, size, folder, onClick, onDelete) {
+  if (!onDelete) {
+    const row = el("button", `picker-item${folder ? " folder" : ""}`);
+    row.type = "button";
+    row.append(el("span", null, name));
+    if (size) row.append(el("span", "size", size));
+    row.addEventListener("click", onClick);
+    return row;
+  }
+  const row = el("div", "picker-item file");
+  const open = el("button", "picker-open");
+  open.type = "button";
+  open.append(el("span", null, name));
+  if (size) open.append(el("span", "size", size));
+  open.addEventListener("click", onClick);
+  const del = el("button", "picker-delete");
+  del.type = "button";
+  del.textContent = "Delete";
+  del.title = `Delete ${name} from this computer`;
+  del.addEventListener("click", () => arm(del, "Sure?", () => onDelete()));
+  row.append(open, del);
   return row;
 }
 
@@ -2107,8 +2124,9 @@ async function loadDir(dir) {
     ui.pickerList.append(pickerItem(name, "Folder", true, () => loadDir(joinPath(pickerDir, name))));
   }
   for (const file of data.files) {
+    const path = joinPath(pickerDir, file.name);
     ui.pickerList.append(pickerItem(file.name, sizeText(file.size), false,
-      () => chooseImage(joinPath(pickerDir, file.name))));
+      () => chooseImage(path), () => deleteImage(path)));
   }
   ui.pickerList.scrollTop = 0;
 }
@@ -2120,6 +2138,52 @@ async function chooseImage(path) {
     await renderPreview();          // never a push without a preview on screen
   } catch (err) {
     toast(`Couldn't use that image: ${err.message}`, "bad");
+  }
+}
+
+// Like postJSON, but keeps the server's own error text on the thrown error.
+async function postResult(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = payload.result?.error || payload.error || `${response.status} ${response.statusText}`;
+    const err = new Error(error);
+    err.payload = payload;
+    throw err;
+  }
+  return payload;
+}
+
+async function uploadImage(file) {
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("the file couldn't be read"));
+      reader.readAsDataURL(file);
+    });
+    const payload = await postResult("/api/image/upload",
+      { dir: pickerDir, name: file.name, data: dataUrl });
+    render(payload.state);
+    await loadDir(pickerDir);
+    toast(`Uploaded ${file.name} to ${pickerDir}`);
+  } catch (err) {
+    toast(`Couldn't upload ${file.name}: ${err.message}`, "bad");
+  }
+}
+
+async function deleteImage(path) {
+  try {
+    const payload = await postResult("/api/image/delete", { path });
+    render(payload.state);
+    await loadDir(pickerDir);
+    toast(`Deleted ${path.split(/[\\/]/).pop()}`);
+  } catch (err) {
+    toast(`Couldn't delete: ${err.message}`, "bad");
   }
 }
 
@@ -2576,6 +2640,7 @@ let flashFetchedFor = "";          // "log_n|result" of that fetch
 let flashFetching = false;
 let flashMethod = "debugger";
 const KIND_TEXT = {
+  code: "app for the serial bootloader",
   full: "bootloader and application",
   app: "application only",
   bootloader: "bootloader only",
@@ -2608,7 +2673,7 @@ function preferredFile(method) {
   const files = flashData?.files || [];
   const wanted = method === "debugger"
     ? (f) => f.kind === "full"
-    : (f) => f.kind === "app";
+    : (f) => f.kind === "code";
   return (files.find((f) => wanted(f) && /latest/.test(f.name)) || files.find(wanted) || files[0])?.path;
 }
 
@@ -2624,13 +2689,17 @@ function renderFlash() {
   setText(ui.flashMethodHint, METHOD_TEXT[method]);
   ui.flashPaneField.hidden = method !== "serial";
 
-  const files = flashData?.files || [];
-  const filesSig = files.map((file) => file.path).join("|");
+  // The serial bootloader only takes app-code images; the debugger takes anything.
+  const files = (flashData?.files || []).filter((file) =>
+    method === "serial" ? file.kind === "code" : true);
+  const filesSig = `${method}|${files.map((file) => file.path).join("|")}`;
   if (signatures.flashFiles !== filesSig) {
     signatures.flashFiles = filesSig;
     ui.flashFile.replaceChildren();
     if (!files.length) {
-      const none = el("option", null, "No .hex files in Release/");
+      const none = el("option", null, method === "serial"
+        ? "No -code- .hex files in Release/"
+        : "No .hex files in Release/");
       none.value = "";
       ui.flashFile.append(none);
     }
@@ -3293,6 +3362,12 @@ ui.inspectorWipe.addEventListener("click", () => {
 
 ui.pickerUp.addEventListener("click", () => {
   if (pickerParent) loadDir(pickerParent);
+});
+ui.pickerUpload.addEventListener("click", () => ui.pickerUploadFile.click());
+ui.pickerUploadFile.addEventListener("change", () => {
+  const file = ui.pickerUploadFile.files?.[0];
+  ui.pickerUploadFile.value = "";
+  if (file) uploadImage(file);
 });
 ui.pickerCancel.addEventListener("click", () => ui.picker.close());
 ui.picker.addEventListener("click", (event) => {

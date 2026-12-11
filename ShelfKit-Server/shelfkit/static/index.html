@@ -698,13 +698,19 @@
   <dialog id="picker" class="picker" aria-labelledby="picker-title">
     <div class="picker-head">
       <h2 id="picker-title">Pick an image</h2>
-      <button id="picker-cancel" class="quiet" type="button">Cancel</button>
+      <div class="row">
+        <button id="picker-upload" type="button"
+                title="Copy an image from this computer into the folder shown here">Upload</button>
+        <button id="picker-cancel" class="quiet" type="button">Cancel</button>
+      </div>
     </div>
     <div class="picker-path">
       <button id="picker-up" type="button">Up one folder</button>
       <span id="picker-dir" class="path"></span>
     </div>
     <div id="picker-list" class="picker-list"></div>
+    <input id="picker-upload-file" type="file"
+           accept=".png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff" hidden>
   </dialog>
 
   <datalist id="port-options"></datalist>

@@ -64,7 +64,7 @@ BUILD_LOG = FIRMWARE / "build-log.md"
 SDCC_DIRS = [Path(r"C:\Program Files\SDCC\bin"), Path(r"C:\Program Files (x86)\SDCC\bin")]
 SOURCE_SUFFIXES = {".c", ".asm"}
 # folder name -> the name you pass to --targets
-TARGETS = {"vusion": "Vusion", "hub": "Vusion-Hub", "bootloader": "Bootloader", "blink": "Blink"}
+TARGETS = {"vusion": "Vusion", "hub": "Vusion-Hub", "bootloader": "Bootloader"}
 # shelfota.h OTA_MAX_IMAGE: an application bigger than this cannot be sent over the
 # air, even though it still fits when flashed over the wire.
 OTA_IMAGE_WINDOW = 0xD000
@@ -279,8 +279,8 @@ def verify_stamp(rows: list[dict], version: dict) -> bool:
     wanted = (version["major"], version["minor"], version["patch"], version["build"])
     good = True
     for row in rows:
-        if row["target"] in ("Bootloader", "Blink"):
-            continue                    # the bootloader and the blink have no version of their own
+        if row["target"] == "Bootloader":
+            continue                    # the bootloader has no version of its own
         found = find_marker(read_hex(row["hex"]))
         if found != wanted:
             print(f"\n!!! {row['hex'].name}: version marker is {found}, expected {wanted}")
@@ -610,8 +610,7 @@ def main(argv: list[str] | None = None) -> int:
     by_target = {row["target"]: row["hex"] for row in results}
     if not args.no_bundle:
         for app_target, stem in (("Vusion", "vusion-full"),
-                             ("Vusion-Hub", "vusion-hub-full"),
-                             ("Blink", "blink-full")):
+                              ("Vusion-Hub", "vusion-hub-full")):
             if app_target in by_target and "Bootloader" in by_target:
                 try:
                     bundled[stem] = bundle(by_target[app_target], by_target["Bootloader"],
@@ -619,8 +618,7 @@ def main(argv: list[str] | None = None) -> int:
                 except SystemExit as exc:
                     print(f"\n!!! could not bundle {stem}: {exc}")
         for app_target, stem in (("Vusion", "vusion-code"),
-                             ("Vusion-Hub", "vusion-hub-code"),
-                             ("Blink", "blink-code")):
+                              ("Vusion-Hub", "vusion-hub-code")):
             if app_target in by_target:
                 try:
                     appcode[stem] = app_code(by_target[app_target], out_dir, args.version, stem)

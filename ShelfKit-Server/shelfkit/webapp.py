@@ -37,6 +37,8 @@ long-lived poll connection per browser tab. The API is small and boring:
                                    debug: write those bytes to the port, echoed in the log
     POST /api/editor               {"fit": "cover", "dither": "threshold"}
     POST /api/image                {"path": "/abs/or/relative.png"}
+    POST /api/image/upload         {"dir": "...", "name": "photo.png", "data": "<base64>"}
+    POST /api/image/delete         {"path": "/abs/or/relative.png"}
     POST /api/preview              render the picked image (does not send)
     POST /api/send                 {"addr": 256, "rows": "64:32"}  queue the editor image;
                                    rows (optional) sends only that band as a partial window
@@ -242,6 +244,20 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.app.set_image(str(body.get("path") or "")):
                     return self._json(self.app.state(), HTTPStatus.CONFLICT)
                 return self._json(self.app.state())
+            if parts == ["api", "image", "upload"]:
+                result = self.app.upload_image(
+                    str(body.get("name") or ""), str(body.get("data") or ""),
+                    str(body.get("dir") or ""))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({"result": result, "state": self.app.state()}, status)
+            if parts == ["api", "image", "delete"]:
+                result = self.app.delete_image(str(body.get("path") or ""))
+                if not result["ok"]:
+                    status = (HTTPStatus.NOT_FOUND if result.get("missing")
+                              else HTTPStatus.BAD_REQUEST)
+                else:
+                    status = HTTPStatus.OK
+                return self._json({"result": result, "state": self.app.state()}, status)
             if parts == ["api", "send"]:
                 try:
                     addr = int(body.get("addr"))

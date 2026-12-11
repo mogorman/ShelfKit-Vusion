@@ -11,6 +11,7 @@ client can ask for "everything after N" instead of re-reading the whole log. A
 
 from __future__ import annotations
 
+import base64
 import itertools
 import json
 import re
@@ -1197,6 +1198,57 @@ class App:
         self._save_setting("editor.image", str(candidate))
         return True
 
+    # A phone photo at most: the panel is 152x296, nobody pushes a video.
+    UPLOAD_MAX = 16 * 1024 * 1024
+
+    def upload_image(self, name: str, data: str, where: str) -> dict:
+        """Save one base64 image into a folder the picker is looking at."""
+        base = Path(where).expanduser() if where else _default_image_dir()
+        try:
+            base = base.resolve()
+        except OSError:
+            base = _default_image_dir()
+        if not base.is_dir():
+            return {"ok": False, "error": f"{where or 'the image folder'} is not a folder"}
+        safe = Path(name).name
+        if not safe or Path(safe).suffix.lower() not in IMAGE_SUFFIXES:
+            return {"ok": False, "error": f"{name or 'that file'} is not an image"}
+        try:
+            raw = base64.b64decode(data.encode("ascii"), validate=True)
+        except (ValueError, UnicodeEncodeError):
+            return {"ok": False, "error": "the file data is not base64"}
+        if not raw:
+            return {"ok": False, "error": "the file is empty"}
+        if len(raw) > self.UPLOAD_MAX:
+            return {"ok": False,
+                    "error": f"the image is {len(raw) // 1024} kB, the upload limit is "
+                             f"{self.UPLOAD_MAX // 1024 // 1024} MB"}
+        try:
+            (base / safe).write_bytes(raw)
+        except OSError as exc:
+            return {"ok": False, "error": f"couldn't save {safe}: {exc}"}
+        with self.lock:
+            self.status = f"uploaded {safe}"
+        return {"ok": True, "path": str(base / safe)}
+
+    def delete_image(self, path: str) -> dict:
+        """Delete one image file the picker is showing; nothing else is deletable here."""
+        candidate = Path(path).expanduser()
+        if candidate.suffix.lower() not in IMAGE_SUFFIXES:
+            return {"ok": False, "error": "only image files can be deleted here"}
+        if not candidate.is_file():
+            return {"ok": False, "missing": True, "error": "that file is not there anymore"}
+        try:
+            candidate.unlink()
+        except OSError as exc:
+            return {"ok": False, "error": f"cannot delete {candidate.name}: {exc}"}
+        with self.lock:
+            self.status = f"deleted {candidate.name}"
+            if self.image == candidate:      # the picker deleted the image on screen
+                self.image = None
+                self.preview = None
+        return {"ok": True}
+
     # ── identity ────────────────────────────────────────────────────────────
     def next_tag_id(self) -> int:
         """The lowest free id at or above FIRST_TAG_ID."""
@@ -1279,7 +1331,7 @@ class App:
 
     # ── wireless firmware update ────────────────────────────────────────────
     def firmware_candidates(self) -> list[dict]:
-        """The HEX files a tag could be updated with: Release/ newest first."""
+        """The HEX files a tag could be updated with: the app-code images in Release/."""
         from . import firmware
 
         found = []
@@ -1288,7 +1340,11 @@ class App:
             files = sorted(folder.glob("*.hex"), key=lambda p: p.stat().st_mtime, reverse=True)
         except OSError:
             files = []
-        for path in files[:12]:
+        for path in files:
+            # OTA updates the app over the bootloader that stays on the chip, so only
+            # the -code- images (app code + the 0xD7FE jump vector) are valid here.
+            if "-code-" not in path.name.lower():
+                continue
             try:
                 stat = path.stat()
             except OSError:
@@ -1298,9 +1354,11 @@ class App:
                 "path": str(path),
                 "size": stat.st_size,
                 "at": round(stat.st_mtime, 1),
-                "ok": not path.name.count("-full-"),   # a bundle carries the bootloader
+                "ok": True,
                 "build": (firmware.file_info(path) or {}).get("text"),   # version+build stamped in it
             })
+            if len(found) >= 12:
+                break
         return found
 
     def flash_firmware(self, addr: int, path: str) -> dict:
@@ -1311,7 +1369,11 @@ class App:
         closed here: it is the port the console already holds.
         """
         from . import firmware
+        from .flasher import hex_kind
 
+        if hex_kind(Path(path).name) != "code":
+            return {"ok": False, "error": "OTA only takes a *-code-* image: it updates the app "
+                                          "over the bootloader, which stays on the tag"}
         try:
             image, entry = firmware.check_image(Path(path))
         except firmware.ImageError as exc:
