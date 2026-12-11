@@ -456,11 +456,32 @@ def flashtag(port, retries=3):
           % (erase_s, unlock_s, tag_s, stats["retries"], _write_split(reply)))
 
 
+def _console_ready(port, seconds=3.0):
+    """Wait for a freshly opened ESP32-S3 to finish booting.
+
+    Opening the USB-CDC port can reset the ESP32; a command sent during the
+    boot banner is dropped. The help text ends with this marker, so use it
+    (or just the timeout) before sending anything.
+    """
+    end = time.monotonic() + seconds
+    buf = ""
+    while time.monotonic() < end:
+        chunk = port.read_some()
+        if chunk:
+            buf += chunk.decode("ascii", "replace")
+            if "Do not power the AX8052 from 5 V." in buf:
+                return True
+        time.sleep(0.02)
+    return False
+
+
 def _relay_enter(port):
     print(">> uart")
+    _console_ready(port)
     port.write("uart\n")
     time.sleep(0.5)
-    drain(port)
+    # Do not drain here: the ESP32's "uart:" line and the bootloader's OTA
+    # lines are useful, and uart_flash() scans them for the banner.
 
 
 def _read_line(port, seconds):
@@ -496,11 +517,20 @@ def uart_flash(port, hex_path, line_delay=0.02):
     banner = ""
     for _ in range(3):
         port.write("?")
-        banner = _read_line(port, 3)
-        if banner:
-            sys.stdout.write(banner)
-            if not banner.endswith("\n"):
+        # The bootloader emits its OTA lines (``OTA hdr``/``OTA none``) before
+        # the command banner. Keep reading lines and accept "Bootloader"
+        # wherever it turns up; the first line alone is not the answer.
+        end = time.monotonic() + 3.0
+        while time.monotonic() < end:
+            line = _read_line(port, 0.3)
+            if not line:
+                continue
+            banner += line
+            sys.stdout.write(line)
+            if not line.endswith("\n"):
                 sys.stdout.write("\n")
+            if "Bootloader" in banner:
+                break
         if "Bootloader" in banner:
             break
     if "Bootloader" not in banner:

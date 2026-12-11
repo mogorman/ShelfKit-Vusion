@@ -6,14 +6,15 @@
 #include <libmftypes.h>
 #include <libmfcrc.h>
 
-/* Per-target preamble. The whole fleet (tag, Vusion-Hub and CC1101) now uses
- * 0xAA for both TX and RX match, so the defaults below are the steady state and
- * a project may still override them with -D. */
+/* Per-target preamble. The fleet uses 0x7E on the air: it is the only preamble
+ * the AX5043 tag receives reliably. The CC1101 never checked the preamble in
+ * software (PQT is off); its RX is configured for no-preamble 16/16 sync so it
+ * can lock on the 0x7E edges and the CC AA sync word. */
 #ifndef SHELF_TX_PREAMBLE
-#define SHELF_TX_PREAMBLE 0xAA
+#define SHELF_TX_PREAMBLE 0x7E
 #endif
 #ifndef SHELF_RX_MATCH_PREAMBLE
-#define SHELF_RX_MATCH_PREAMBLE 0xAA
+#define SHELF_RX_MATCH_PREAMBLE 0x7E
 #endif
 
 // TX: fcarrier=868.300MHz dev= 25.000kHz br=100.000kBit/s pwr= 15.0dBm

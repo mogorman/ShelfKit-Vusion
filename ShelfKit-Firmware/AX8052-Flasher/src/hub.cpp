@@ -15,6 +15,7 @@
 #include "hub.h"
 #include "sl_frame.h"
 #include "cc1101.h"
+#include "hub_pins.h"
 
 namespace {
 
@@ -387,6 +388,26 @@ void host_line() {
         if (hi >= 0 && lo >= 0) { delay_hint = (uint8_t)((hi << 4) | lo); out_put("OK delay\n"); }
         else out_put("ERR hex\n");
       } else out_put("ERR hex\n");
+    } else if (line[0] == 'F') {
+      if (line_len >= 3) {
+        int8_t hi = hexval(line[1]), lo = hexval(line[2]);
+        if (hi >= 0 && lo >= 0) {
+          int8_t v = (int8_t)((hi << 4) | lo);
+          out_put(cc1101::setFreqOffset(v) ? "OK freq\n" : "ERR freq\n");
+        } else out_put("ERR hex\n");
+      } else out_put("ERR hex\n");
+    } else if (line[0] == 'W') {
+      // Bring-up: synchronously capture raw demodulated bits for the AX5043
+      // FEC/HDLC software decoder. The call blocks until a burst appears or 6 s.
+      static uint8_t raw[256];
+      int n = cc1101::rawBits(raw, sizeof raw);
+      out_put("RAW ");
+      char hx[3];
+      for (int i = 0; i < n; i++) {
+        snprintf(hx, sizeof hx, "%02x", raw[i]);
+        out_put(hx);
+      }
+      out_put("\n");
     } else if (line[0] == 'S') cmd_send(line, line_len);
     else if (line[0] == 'B') cmd_batch(line, line_len);
     else out_put("ERR cmd\n");   // D (panel) / T (probe) need the AX8052 board, not the ESP32
@@ -402,16 +423,14 @@ void host_line() {
 // detection modes and report post-sync captures, plausible lengths, and parses.
 struct SyncCfg { uint8_t mod, s1, s0, mode, bscfg, foccfg; bool dc; const char* label; };
 const SyncCfg kSyncs[] = {
-  {0, 0xCC, 0xAA, 3, 0xFF, 0xFF, false, "def"},
-  {0, 0xCC, 0xAA, 3, 0xFF, 0xFF, true,  "dcOff"},
-  {0, 0xCC, 0xAA, 3, 0x6F, 0xFF, false, "bs6F"},
-  {0, 0xCC, 0xAA, 3, 0x6F, 0xFF, true,  "bs6Fdc"},
-  {0, 0xCC, 0xAA, 3, 0x4C, 0xFF, false, "bs4C"},
-  {0, 0xCC, 0xAA, 3, 0x8C, 0xFF, false, "bs8C"},
-  {0, 0xCC, 0xAA, 3, 0xAC, 0xFF, false, "bsAC"},
-  {0, 0xCC, 0xAA, 3, 0xCC, 0xFF, false, "bsCC"},
-  {0, 0xCC, 0xAA, 3, 0xFF, 0x16, false, "fo16"},
-  {0, 0xCC, 0xAA, 3, 0xFF, 0x56, false, "fo56"},
+  {0, 0xCC, 0xAA, 4, 0xFF, 0xFF, false, "np16"},
+  {0, 0xCC, 0xAA, 4, 0x6F, 0xFF, false, "np16bs6F"},
+  {0, 0xCC, 0xAA, 4, 0x6F, 0xFF, true,  "np16bs6Fdc"},
+  {0, 0xCC, 0xAA, 4, 0x4C, 0xFF, false, "np16bs4C"},
+  {0, 0xCC, 0xAA, 4, 0x8C, 0xFF, false, "np16bs8C"},
+  {0, 0xCC, 0xAA, 4, 0xFF, 0x16, false, "np16fo16"},
+  {0, 0xCC, 0xAA, 4, 0xFF, 0x56, false, "np16fo56"},
+  {0, 0xCC, 0xAA, 2, 0xFF, 0xFF, false, "pre16"},
 };
 const uint8_t kSyncN = sizeof(kSyncs) / sizeof(kSyncs[0]);
 uint8_t sync_i = 0;
@@ -478,6 +497,30 @@ void sweep_reset() { sync_started = false; }
 // One main-loop step: host line, batch, link timeouts/retries, radio RX.
 void step() {
   uint32_t now = millis();
+
+  // Radio hot-plug recover: the bench CC1101 intermittently drops off SPI
+  // (reads 0x00/0xFF) until reseated. While it is down, re-probe once a second
+  // and report the part/version so a reseat is visible in the live UART log.
+  if (!radio_up) {
+    static uint32_t t_probe = 0;
+    if ((uint32_t)(now - t_probe) >= 1000) {
+      t_probe = now;
+      int mu = -1, md = -1;
+      cc1101::lineProbe(&mu, &md);
+      char b[96];
+      snprintf(b, sizeof b, "probe part=%02x ver=%02x miso pu=%d pd=%d err=%d\n",
+               (unsigned)cc1101::partNumber(), (unsigned)cc1101::version(),
+               mu, md, (int)cc1101::lastError());
+      out_put(b);
+      radio_up = cc1101::begin();
+      if (radio_up) {
+        snprintf(b, sizeof b, "radio ok, cc1101 part=%02x ver=%02x xl=%d, listening\n",
+                 (unsigned)cc1101::partNumber(), (unsigned)cc1101::version(),
+                 cc1101::hasXl9555() ? 1 : 0);
+        out_put(b);
+      }
+    }
+  }
 
   // Link: in-flight request timeout -> retry / give up.
   if (l_state == L_WAIT && (uint32_t)(now - l_t_wait) >= HUB_RSP_TIMEOUT_MS) {
@@ -577,6 +620,18 @@ bool begin() {
   on_done_cb = on_app_done;
   memset(peers, 0, sizeof peers);
   memset(prearmed, 0, sizeof prearmed);
+  {
+    uint8_t bp = 0, bv = 0;
+    int mu = -1, md = -1;
+    cc1101::bitbangProbe(&bp, &bv);
+    cc1101::lineProbe(&mu, &md);
+    char b[128];
+    snprintf(b, sizeof b,
+             "pins sck=%d miso=%d mosi=%d csn=%d gdo0=%d gdo2=%d bitbang part=%02x ver=%02x miso pu=%d pd=%d\n",
+             kC1101Sck, kC1101Miso, kC1101Mosi, kC1101Csn, kC1101Gdo0, kC1101Gdo2,
+             (unsigned)bp, (unsigned)bv, mu, md);
+    out_put(b);
+  }
   radio_up = cc1101::begin();
   if (radio_up) {
     char b[64];
@@ -585,8 +640,9 @@ bool begin() {
              cc1101::hasXl9555() ? 1 : 0);
     out_put(b);
   } else {
-    char b[64];
-    snprintf(b, sizeof b, "radio init failed, no cc1101 (err=%d)\n", (int)cc1101::lastError());
+    char b[96];
+    snprintf(b, sizeof b, "radio init failed, no cc1101 (err=%d part=%02x ver=%02x)\n",
+             (int)cc1101::lastError(), (unsigned)cc1101::partNumber(), (unsigned)cc1101::version());
     out_put(b);
   }
   log_banner();
@@ -661,7 +717,7 @@ bool rxDebugToggle() {
     cc1101::setSwitches(0, 1);       // restore the 8683 band path
     cc1101::setTune(868.3f, false);  // and the normal 26 MHz tuning
     cc1101::setModulation(0);        // back to 2-FSK
-    cc1101::setSync(0xCC, 0xAA, 2);  // and CCAA 16/16
+    cc1101::setSync(0xCC, 0xAA, 2);  // no preamble, CCAA 16/16
   }
   return rx_verbose;
 }

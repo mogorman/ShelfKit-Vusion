@@ -458,9 +458,20 @@ class Flasher:
             self._drain(ser)
             ser.write(b"?")
             time.sleep(0.1)
-            banner = _printable(self._read_line(ser, 1.0))
-            if banner:
-                self._say(f"Banner: {banner}")
+            # The hub's bootloader prints its OTA lines (``OTA hdr``/``OTA none``)
+            # before the command banner. Judging only the first line makes a
+            # healthy bootloader look wrong, so keep reading lines and accept the
+            # banner wherever it appears.
+            banner = ""
+            end = time.time() + 2.0
+            while time.time() < end:
+                line = _printable(self._read_line(ser, 0.25))
+                if not line:
+                    continue
+                banner = line
+                self._say(f"Banner: {line}")
+                if "Bootloader" in line:
+                    break
             if "Bootloader" in banner:
                 break
         else:

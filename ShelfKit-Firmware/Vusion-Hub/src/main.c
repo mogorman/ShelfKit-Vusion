@@ -516,7 +516,11 @@ static void on_done(const struct sl_done __xdata *done)
             log_dec((uint8_t)(blk_i + 1));
             log_puts("/");
             log_dec(blk_n);
-            log_puts(" no ack\r\n");
+            log_puts(" no ack txerr=");
+            log_dec(sl_stats.tx_err);
+            log_puts(" txatt=");
+            log_dec(sl_stats.tx_att);
+            log_puts("\r\n");
             log_puts("SENT ");
             log_hex16(blk_dst);
             log_puts(" fail att=");
@@ -540,6 +544,7 @@ static void on_rx(const struct sl_rx __xdata *rx)
 {
     if (rx->type == SL_T_POLL) {
         uint8_t i;
+        uint8_t rr;
 
         rsp[SM_RSP_CMD] = SM_CMD_NONE;
         /* The host queued something for this tag: say so in the reply, or the tag
@@ -559,14 +564,17 @@ static void on_rx(const struct sl_rx __xdata *rx)
             rsp[SM_RSP_CMD] = SM_CMD_DATA;
         rsp[SM_RSP_RSSI] = (uint8_t)(int8_t)rx->rssi;
         rsp[SM_RSP_DELAY] = delay_hint;
-        sl_reply(rx, SL_T_POLL_RSP, rsp, SM_RSP_LEN);
+        rr = sl_reply(rx, SL_T_POLL_RSP, rsp, SM_RSP_LEN);
         /* Which flag the tag was told: cmd=01 means "data follows, keep the
          * receiver open", 00 means "nothing queued, close after the grace". It
-         * decides the whole push, so make it visible. */
+         * decides the whole push, so make it visible. rc is the radio's answer:
+         * 0 = the reply was keyed, anything else = the engine refused it. */
         log_puts("RSP ");
         log_hex16(rx->src);
         log_puts(" cmd=");
         log_hex8(rsp[SM_RSP_CMD]);
+        log_puts(" rc=");
+        log_dec(rr);
         log_nl();
     }
     log_rx(rx);

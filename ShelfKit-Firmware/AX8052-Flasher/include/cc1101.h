@@ -40,6 +40,15 @@ bool begin();
 uint8_t partNumber();
 uint8_t version();
 
+// Bit-banged SPI read of PARTNUM/VERSION directly on the raw pins, independent
+// of RadioLib. Call before begin() to distinguish a dead chip/wire from a
+// RadioLib SPI setup problem.
+void bitbangProbe(uint8_t* part, uint8_t* ver);
+
+// Idle MISO line probe: with CS high, read the MISO pin under INPUT_PULLUP and
+// INPUT_PULLDOWN. 10 = floating (chip not driving), 00 = stuck low, 11 = high.
+void lineProbe(int* pu, int* pd);
+
 // RadioLib status from the last begin(); 0 (RADIOLIB_ERR_NONE) when it worked.
 int16_t lastError();
 
@@ -79,6 +88,7 @@ bool setTune(float mhz, bool xtal27);
 bool setSync(uint8_t s1, uint8_t s0, uint8_t mode);
 bool setModulation(uint8_t m);
 bool setRxTuning(uint8_t bscfg, uint8_t foccfg, bool dc_off);
+bool setFreqOffset(int8_t offset);
 
 // Blocking: strongest RSSI (dBm) seen over `ms` of fast polling.
 int8_t sampleRssiPeak(uint32_t ms);

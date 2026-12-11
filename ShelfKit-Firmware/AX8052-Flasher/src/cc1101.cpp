@@ -27,7 +27,7 @@ namespace {
 // 32-bit sync CC AA CC AA. A CC1101 can only auto-send an alternating 0xAA
 // preamble, so TX builds these bytes explicitly with the CC1101's own
 // preamble/sync transmission disabled (SYNC_MODE = 0).
-const uint8_t kPreambleByte = 0xAA;   // all-0xAA fleet
+const uint8_t kPreambleByte = 0x7E;   // the tag's AX5043 RX match
 const uint8_t kPreambleLen = 14;
 const uint8_t kSync[4] = {0xCC, 0xAA, 0xCC, 0xAA};
 
@@ -98,6 +98,51 @@ namespace cc1101 {
 
 int8_t readRssiDbm();   // defined below (live RSSI register read)
 
+// Raw bit-banged SPI (mode 0) on the CC1101 pins. Used only by bitbangProbe()
+// before RadioLib claims the bus, so this is a pure electrical check.
+static uint8_t bbXfer(uint8_t out) {
+  uint8_t in = 0;
+  for (int i = 7; i >= 0; i--) {
+    digitalWrite(kC1101Mosi, (out >> i) & 1);
+    delayMicroseconds(2);
+    digitalWrite(kC1101Sck, 1);
+    delayMicroseconds(2);
+    in = (uint8_t)((in << 1) | (digitalRead(kC1101Miso) ? 1 : 0));
+    digitalWrite(kC1101Sck, 0);
+    delayMicroseconds(2);
+  }
+  return in;
+}
+static uint8_t bbRead(uint8_t addr) {
+  digitalWrite(kC1101Csn, LOW);
+  delayMicroseconds(2);
+  bbXfer((uint8_t)(addr | 0x80));
+  uint8_t v = bbXfer(0x00);
+  digitalWrite(kC1101Csn, HIGH);
+  delayMicroseconds(2);
+  return v;
+}
+void bitbangProbe(uint8_t* part, uint8_t* ver) {
+  pinMode(kC1101Sck, OUTPUT);  digitalWrite(kC1101Sck, 0);
+  pinMode(kC1101Mosi, OUTPUT); digitalWrite(kC1101Mosi, 0);
+  pinMode(kC1101Csn, OUTPUT);  digitalWrite(kC1101Csn, HIGH);
+  pinMode(kC1101Miso, INPUT);
+  delayMicroseconds(20);
+  *part = bbRead(0x30);
+  *ver = bbRead(0x31);
+}
+
+void lineProbe(int* pu, int* pd) {
+  pinMode(kC1101Csn, OUTPUT); digitalWrite(kC1101Csn, HIGH);
+  pinMode(kC1101Miso, INPUT_PULLUP);
+  delayMicroseconds(50);
+  *pu = digitalRead(kC1101Miso);
+  pinMode(kC1101Miso, INPUT_PULLDOWN);
+  delayMicroseconds(50);
+  *pd = digitalRead(kC1101Miso);
+  pinMode(kC1101Miso, INPUT);
+}
+
 bool begin() {
 #ifdef BOARD_T_EMBED
   // The T-Embed gates the CC1101 supply through kC1101Power and selects the
@@ -141,13 +186,13 @@ bool begin() {
   pinMode(kC1101Gdo2, INPUT);
   attachInterrupt(digitalPinToInterrupt(kC1101Gdo2), csIsr, RISING);
   radio_up = true;
-  setSync(0xCC, 0xAA, 2);              // 16/16
+  setSync(0xCC, 0xAA, 2);              // no preamble, 16/16 (0x7E has edges but too few for PQT)
   setRxConfig();
   return true;
 }
 
-uint8_t partNumber() { return radio_up ? radio.SPIreadRegister(RADIOLIB_CC1101_REG_PARTNUM) : 0; }
-uint8_t version() { return radio_up ? radio.SPIreadRegister(RADIOLIB_CC1101_REG_VERSION) : 0; }
+uint8_t partNumber() { return radio.SPIreadRegister(RADIOLIB_CC1101_REG_PARTNUM); }
+uint8_t version() { return radio.SPIreadRegister(RADIOLIB_CC1101_REG_VERSION); }
 int16_t lastError() { return last_error; }
 uint32_t carrierEvents() { return g_cs_events; }
 
@@ -253,6 +298,18 @@ bool setRxTuning(uint8_t bscfg, uint8_t foccfg, bool dc_off) {
   return true;
 }
 
+// Base-frequency offset for the CC1101's oscillator (FSCTRL0). The green
+// 868 MHz modules are known to be out of spec; the E-Paper_Pricetags project
+// reports 15..24 (up to 50) as the useful range. Both TX and RX shift.
+bool setFreqOffset(int8_t offset) {
+  if (!radio_up) return false;
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_IDLE);
+  radio.SPIwriteRegister(RADIOLIB_CC1101_REG_FSCTRL0, (uint8_t)offset);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_FLUSH_RX);
+  radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
+  return true;
+}
+
 bool setModulation(uint8_t m) {
   if (!radio_up) return false;
   g_mod_format = (uint8_t)(m & 0x07);
@@ -325,8 +382,8 @@ int rawCapture(uint8_t* out, int cap) {
   radio.SPIsendCommand(RADIOLIB_CC1101_CMD_RX);
   uint32_t t0 = millis();
   bool sig = false;
-  while ((uint32_t)(millis() - t0) < 3500) {
-    if (readRssiDbm() > -60) { sig = true; break; }
+  while ((uint32_t)(millis() - t0) < 6000) {
+    if (readRssiDbm() > -85) { sig = true; break; }
   }
   int n = 0;
   if (sig) {
@@ -360,14 +417,14 @@ int rawBits(uint8_t* out, int maxbytes) {
   uint32_t t0 = millis();
   bool sig = false;
   while ((uint32_t)(millis() - t0) < 3500) {
-    if (readRssiDbm() > -60) { sig = true; break; }
+    if (readRssiDbm() > -85) { sig = true; break; }
   }
   int nb = 0;
   if (sig) {
     uint8_t acc = 0, cnt = 0;
     bool last = digitalRead(kC1101Gdo0);
     uint32_t t1 = micros();
-    while (nb < maxbytes && (uint32_t)(micros() - t1) < 6000) {
+    while (nb < maxbytes && (uint32_t)(micros() - t1) < 20000) {
       bool c = digitalRead(kC1101Gdo0);
       if (!c && last) {          // falling edge
         acc = (uint8_t)((acc << 1) | (digitalRead(kC1101Gdo2) ? 1 : 0));
