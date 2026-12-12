@@ -294,6 +294,12 @@ def main() -> int:
             refused = err.code == 400
         check("a bad tag id is refused", refused)
 
+        # every poll's signal is kept and can be read back for the chart
+        rssi = get("/api/rssi?tag=0100&since=0")
+        check("both polls are in the signal history",
+              rssi["count"] == 2 and [p[1] for p in rssi["points"]] == [-30, -30]
+              and rssi["stats"]["mean_dbm"] == -30.0, rssi)
+
         # archiving a power measurement keeps its readings and starts a new one
         runs = get("/api/power-runs?tag=0100")
         check("no archived measurement yet", runs["runs"] == [] and runs["current_since"] == 0, runs)
@@ -304,6 +310,10 @@ def main() -> int:
         check("the archive holds its readings and stats",
               len(run["points"]) == 2 and run["stats"]["count"] == 2
               and run["reason"] == "battery" and run["note"] == "CR2450 #2", run)
+        check("the archive holds its signal readings too",
+              len(run["rssi_points"]) == 2 and run["rssi_stats"]["count"] == 2
+              and [p[1] for p in run["rssi_points"]] == [-30, -30],
+              run.get("rssi_stats"))
         try:
             post("/api/power-runs", {"tag": "0100", "reason": "battery"})
             empty_refused = False

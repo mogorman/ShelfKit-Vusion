@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 8
 MAX_EVENTS = 5000      # keep the newest N; the Logs screen never shows more
 MAX_BITMAPS = 64       # content store ceiling (each row ~15 KB of blobs)
 
@@ -88,6 +88,14 @@ CREATE TABLE IF NOT EXISTS voltage (    -- every supply-voltage reading a tag ha
 );
 CREATE INDEX IF NOT EXISTS voltage_tag_at ON voltage(hex_id, at);
 
+CREATE TABLE IF NOT EXISTS rssi (       -- the hub's read of each tag's signal, one per poll
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    hex_id TEXT NOT NULL,
+    at     REAL NOT NULL,
+    dbm    INTEGER NOT NULL             -- signed dBm, as the hub prints rssi=
+);
+CREATE INDEX IF NOT EXISTS rssi_tag_at ON rssi(hex_id, at);
+
 CREATE TABLE IF NOT EXISTS power_runs ( -- an archived power measurement: one battery / firmware
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     hex_id     TEXT NOT NULL,
@@ -97,7 +105,9 @@ CREATE TABLE IF NOT EXISTS power_runs ( -- an archived power measurement: one ba
     note       TEXT,
     fw         TEXT,                   -- the firmware the tag last reported, e.g. 1.1.0-34
     stats      TEXT,                   -- JSON: App.voltage_history()'s stats at archive time
-    points     TEXT                    -- JSON [[t, volts], ...], its own copy of the readings
+    points     TEXT,                   -- JSON [[t, volts], ...], its own copy of the readings
+    rssi_stats TEXT,                   -- JSON: App.rssi_history()'s stats at archive time
+    rssi_points TEXT                   -- JSON [[t, dBm], ...], its own copy of the readings
 );
 CREATE INDEX IF NOT EXISTS power_runs_tag ON power_runs(hex_id, ended_at);
 
@@ -143,6 +153,11 @@ class Store:
             for column in ("intended_crc INTEGER", "intended_src TEXT"):
                 if column.split()[0] not in cols:
                     self._db.execute(f"ALTER TABLE tags ADD COLUMN {column}")
+            # v8: the archived signal readings, beside the archived voltage ones
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(power_runs)")}
+            for column in ("rssi_stats TEXT", "rssi_points TEXT"):
+                if column.split()[0] not in cols:
+                    self._db.execute(f"ALTER TABLE power_runs ADD COLUMN {column}")
         self._db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         self._db.commit()
 
@@ -275,6 +290,9 @@ class Store:
                 "UPDATE voltage SET hex_id=? WHERE hex_id=?", (new_hex, old_hex)
             )
             self._db.execute(
+                "UPDATE rssi SET hex_id=? WHERE hex_id=?", (new_hex, old_hex)
+            )
+            self._db.execute(
                 "UPDATE power_runs SET hex_id=? WHERE hex_id=?", (new_hex, old_hex)
             )
             # the tag's app moves with it; where the new id already has one, that one
@@ -300,6 +318,7 @@ class Store:
                 removed += cursor.rowcount or 0
                 self._db.execute("DELETE FROM events WHERE hex_id=?", (hex_id,))
                 self._db.execute("DELETE FROM voltage WHERE hex_id=?", (hex_id,))
+                self._db.execute("DELETE FROM rssi WHERE hex_id=?", (hex_id,))
                 self._db.execute("DELETE FROM power_runs WHERE hex_id=?", (hex_id,))
                 self._db.execute("DELETE FROM app_bindings WHERE hex_id=?", (hex_id,))
             self._db.commit()
@@ -371,16 +390,36 @@ class Store:
             ).fetchall()
         return [(row["at"], row["raw"] / 256.0) for row in rows]
 
+    def add_rssi(self, hex_id: str, dbm: int, at: float | None = None) -> None:
+        """Keep one hub-side signal-strength reading (signed dBm) of a tag."""
+        when = time.time() if at is None else at
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO rssi(hex_id, at, dbm) VALUES(?,?,?)", (hex_id, when, int(dbm))
+            )
+            self._db.commit()
+
+    def rssi_between(self, hex_id: str, since: float, until: float) -> list[tuple[float, int]]:
+        """(time, dBm) of every reading in [since, until], oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT at, dbm FROM rssi WHERE hex_id=? AND at>=? AND at<=? ORDER BY at",
+                (hex_id, since, until),
+            ).fetchall()
+        return [(row["at"], row["dbm"]) for row in rows]
+
     # ── archived power measurements ────────────────────────────────────────
     def add_power_run(self, hex_id: str, started_at: float, ended_at: float, reason: str,
                       note: str | None, fw: str | None, stats: dict | None,
-                      points: list) -> int:
+                      points: list, rssi_stats: dict | None = None,
+                      rssi_points: list | None = None) -> int:
         with self._lock:
             cursor = self._db.execute(
                 "INSERT INTO power_runs(hex_id, started_at, ended_at, reason, note, fw, stats, "
-                "points) VALUES(?,?,?,?,?,?,?,?)",
+                "points, rssi_stats, rssi_points) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (hex_id, started_at, ended_at, reason, note, fw,
-                 json.dumps(stats), json.dumps(points)))
+                 json.dumps(stats), json.dumps(points),
+                 json.dumps(rssi_stats), json.dumps(rssi_points)))
             self._db.commit()
             return int(cursor.lastrowid)
 
@@ -399,11 +438,19 @@ class Store:
             out["stats"] = json.loads(row["stats"]) if row["stats"] else None
         except ValueError:
             out["stats"] = None
+        try:
+            out["rssi_stats"] = json.loads(row["rssi_stats"]) if row["rssi_stats"] else None
+        except ValueError:
+            out["rssi_stats"] = None
         if with_points:
             try:
                 out["points"] = json.loads(row["points"]) if row["points"] else []
             except ValueError:
                 out["points"] = []
+            try:
+                out["rssi_points"] = json.loads(row["rssi_points"]) if row["rssi_points"] else []
+            except ValueError:
+                out["rssi_points"] = []
         return out
 
     def power_runs(self, hex_id: str) -> list[dict]:

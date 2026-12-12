@@ -623,6 +623,60 @@
         </div>
       </details>
 
+      <details class="tool" id="rssi-box" data-section="signal">
+        <summary>Signal strength</summary>
+        <div class="vhist">
+        <div class="vhist-range">
+          <select id="rssi-range" aria-label="Period">
+            <option value="run" selected>This measurement</option>
+            <option value="1">Last 24 hours</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All readings</option>
+            <option value="custom">Custom period</option>
+          </select>
+        </div>
+        <div id="rssi-custom" class="vhist-range" hidden>
+          <label>From <input id="rssi-from" type="datetime-local"></label>
+          <label>To <input id="rssi-to" type="datetime-local"></label>
+        </div>
+        <svg id="rssi-chart" class="vhist-chart" viewBox="0 0 360 170" role="img"
+             aria-label="Signal strength over time"></svg>
+        <p id="rssi-viewing" class="vhist-viewing" hidden>
+          <span id="rssi-viewing-text"></span>
+          <button id="rssi-back" type="button">Back to live</button>
+        </p>
+        <dl id="rssi-stats" class="facts"></dl>
+
+        <div class="vhist-archive" id="rssi-archive">
+          <p class="vhist-since" id="rssi-since"></p>
+          <div class="vhist-range">
+            <label>Why
+              <select id="rssi-reason">
+                <option value="battery">New battery</option>
+                <option value="firmware">New firmware</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label class="vhist-note">Note
+              <input id="rssi-note" type="text" maxlength="200" placeholder="optional">
+            </label>
+          </div>
+          <button id="rssi-archive-btn" type="button">Archive and start a new measurement</button>
+          <p id="rssi-archive-msg" class="vhist-msg" role="status"></p>
+        </div>
+
+        <details class="vhist-runs-box" id="rssi-runs-box">
+          <summary class="vhist-runs-title">Archived measurements
+            <span id="rssi-runs-count" class="vhist-runs-count"></span></summary>
+          <ul id="rssi-runs" class="vhist-runs"></ul>
+        </details>
+        <p class="hint">How strongly the hub hears this tag - a weak signal means lost
+          check-ins and slow pushes.</p>
+        </div>
+      </details>
+
       <details class="tool" data-section="details" open>
         <summary>Name and place</summary>
       <form id="inspector-form" class="inspector-form">
@@ -729,6 +783,7 @@
       <button id="paint-color-white" class="swatch" type="button" title="White">White</button>
       <button id="paint-color-red" class="swatch" type="button" title="Red">Red</button>
       <button id="paint-undo" type="button">Undo</button>
+      <button id="paint-fill" type="button">Fill</button>
       <button id="paint-clear" type="button">Clear</button>
       <span class="grow"></span>
       <button id="paint-done" class="primary" type="button">Use this image</button>

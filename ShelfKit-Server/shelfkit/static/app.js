@@ -292,6 +292,7 @@ const ui = {
   paintCanvas: $("paint-canvas"),
   paintClose: $("paint-close"),
   paintUndo: $("paint-undo"),
+  paintFill: $("paint-fill"),
   paintClear: $("paint-clear"),
   paintDone: $("paint-done"),
 
@@ -1438,6 +1439,10 @@ function openInspector(hex) {
     vhist.since = null;
     vui.msg.textContent = "";
     refreshVoltage();
+    rhist.viewing = null;
+    rhist.since = null;
+    rui.msg.textContent = "";
+    refreshRssi();
   }
   ui.inspector.hidden = false;
   document.body.classList.add("inspecting");
@@ -2276,6 +2281,12 @@ ui.paintUndo.addEventListener("click", paintUndoStep);
 ui.paintClear.addEventListener("click", () => {
   paintSnapshot();
   paintReset();
+});
+ui.paintFill.addEventListener("click", () => {
+  paintSnapshot();
+  const ctx = paintCtx();
+  ctx.fillStyle = paintColour;
+  ctx.fillRect(0, 0, ui.paintCanvas.width, ui.paintCanvas.height);
 });
 for (const [id, colour] of PAINT_COLORS) {
   $(id).addEventListener("click", () => paintPickColour(id, colour));
@@ -3796,4 +3807,239 @@ setInterval(() => {
     vhist.tag = inspected;
     refreshVoltage();
   }
+}, 30000);
+
+// ── signal strength history (inspector) ───────────────────────────────────────
+// The hub's rssi for each of the tag's polls: how well the shelf hears it.
+// Archives and measurement windows are shared with the battery section: one
+// measurement is a stretch of the tag's life, kept with both its readings.
+const rhist = { tag: null, seq: 0, since: null, viewing: null, runs: [] };
+const rui = {
+  range: $("rssi-range"), custom: $("rssi-custom"), from: $("rssi-from"),
+  to: $("rssi-to"), chart: $("rssi-chart"), stats: $("rssi-stats"),
+  viewingBox: $("rssi-viewing"), viewingText: $("rssi-viewing-text"), back: $("rssi-back"),
+  sinceText: $("rssi-since"), reason: $("rssi-reason"), note: $("rssi-note"),
+  archive: $("rssi-archive-btn"), msg: $("rssi-archive-msg"), runs: $("rssi-runs"),
+  runsBox: $("rssi-runs-box"), runsCount: $("rssi-runs-count"),
+};
+
+function rhistWindow() {
+  const now = Date.now() / 1000;
+  if (rui.range.value === "run") return [rhist.since || 0, now];
+  if (rui.range.value === "custom") {
+    const since = rui.from.value ? new Date(rui.from.value).getTime() / 1000 : now - 7 * 86400;
+    const until = rui.to.value ? new Date(rui.to.value).getTime() / 1000 : now;
+    return [since, until];
+  }
+  const days = Number(rui.range.value);
+  return [days ? now - days * 86400 : 0, now];
+}
+
+function drawRssi(data) {
+  const svg = rui.chart;
+  svg.replaceChildren();
+  const W = 360, H = 170, L = 34, R = 8, T = 8, B = 22;
+  const pts = data.points || [];
+  if (!pts.length) {
+    svg.append(svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle" },
+      "No readings in this period"));
+    return;
+  }
+  const t0 = pts[0][0];
+  const t1 = Math.max(pts[pts.length - 1][0], t0 + 1);
+  const lo = Math.min(-110, ...pts.map((p) => p[1])) - 2;
+  const hi = Math.max(-30, ...pts.map((p) => p[1])) + 2;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4;
+    svg.append(svgEl("line", { class: "grid-line", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    svg.append(svgEl("text", { x: L - 4, y: y(v) + 3, "text-anchor": "end" }, Math.round(v)));
+  }
+  for (let i = 0; i <= 3; i++) {
+    const t = t0 + ((t1 - t0) * i) / 3;
+    const anchor = i === 0 ? "start" : i === 3 ? "end" : "middle";
+    svg.append(svgEl("text", { x: x(t), y: H - 7, "text-anchor": anchor }, fmtTime(t, t1 - t0)));
+  }
+  svg.append(svgEl("polyline", { class: "series",
+    points: pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ") }));
+  if (pts.length <= 150) {
+    for (const p of pts) svg.append(svgEl("circle", { class: "dots", cx: x(p[0]), cy: y(p[1]), r: 1.4 }));
+  }
+}
+
+function drawRssiStats(data) {
+  const s = data.stats;
+  rui.stats.replaceChildren();
+  if (!s) return;
+  const span = s.span_h >= 48 ? `${(s.span_h / 24).toFixed(1)} days` : `${s.span_h.toFixed(1)} h`;
+  const rows = [
+    ["Readings", `${data.count} over ${span}`],
+    ["From → to", `${s.first_dbm} dBm → ${s.last_dbm} dBm`],
+    ["Min / max", `${s.min_dbm} / ${s.max_dbm} dBm`],
+    ["Average", `${s.mean_dbm} dBm`],
+  ];
+  for (const [k, v] of rows) rui.stats.append(el("dt", null, k), el("dd", null, v));
+}
+
+function drawRunsRssi() {
+  rui.runs.replaceChildren();
+  rui.runsCount.textContent = rhist.runs.length ? `(${rhist.runs.length})` : "(none)";
+  rui.sinceText.textContent = rhist.since
+    ? `This measurement started ${fmtWhen(rhist.since)}, at the last archive.`
+    : "This measurement covers every reading so far (nothing archived yet).";
+  if (!rhist.runs.length) {
+    rui.runs.append(el("li", "empty", "None yet."));
+    return;
+  }
+  for (const run of rhist.runs) {
+    const s = run.rssi_stats || {};
+    const item = el("li");
+    const open = el("button", "run-open");
+    open.type = "button";
+    open.setAttribute("aria-pressed", String(rhist.viewing === run.id));
+    open.append(
+      el("span", null, `${POWER_REASON_TEXT[run.reason] || run.reason} · `
+        + `${fmtWhen(run.started_at)} → ${fmtWhen(run.ended_at)}`),
+      el("span", "run-sub", [
+        run.fw ? `fw ${run.fw}` : "fw not reported",
+        s.mean_dbm != null ? `avg ${s.mean_dbm} dBm` : null,
+        s.first_dbm != null ? `${s.first_dbm} → ${s.last_dbm} dBm` : null,
+        run.note || null,
+      ].filter(Boolean).join(" · ")),
+    );
+    open.addEventListener("click", () => showRunRssi(run.id));
+    const del = el("button", null, "Delete");
+    del.type = "button";
+    del.addEventListener("click", () => deleteRunRssi(run));
+    item.append(open, del);
+    rui.runs.append(item);
+  }
+}
+
+function setViewingRssi(run) {
+  rhist.viewing = run ? run.id : null;
+  rui.viewingBox.hidden = !run;
+  rui.range.disabled = Boolean(run);
+  if (run) {
+    rui.viewingText.textContent = `Archived: ${POWER_REASON_TEXT[run.reason] || run.reason}, `
+      + `${fmtWhen(run.started_at)} → ${fmtWhen(run.ended_at)}`
+      + (run.fw ? `, fw ${run.fw}` : "");
+  }
+}
+
+async function showRunRssi(id) {
+  const mine = ++rhist.seq;
+  try {
+    const response = await fetch(`/api/power-runs?id=${id}`);
+    const run = await response.json();
+    if (mine !== rhist.seq || run.error || run.hex_id !== inspected) return;
+    setViewingRssi(run);
+    drawRssi({ points: run.rssi_points || [] });
+    drawRssiStats({ count: (run.rssi_stats && run.rssi_stats.count) || 0, stats: run.rssi_stats });
+    drawRunsRssi();
+  } catch (error) {
+    rui.msg.textContent = `Could not load that measurement: ${error.message}`;
+  }
+}
+
+async function deleteRunRssi(run) {
+  if (!confirm(`Delete the archived measurement of ${fmtWhen(run.started_at)} → `
+      + `${fmtWhen(run.ended_at)}? Its readings stay in the history.`)) return;
+  try {
+    const result = await postJSON("/api/power-runs/delete", { id: run.id });
+    if (rhist.viewing === run.id) setViewingRssi(null);
+    if (vhist.viewing === run.id) setViewing(null);
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
+    vhist.runs = result.runs || [];
+    vhist.since = result.current_since || 0;
+    refreshRssi();
+    refreshVoltage();
+  } catch (error) {
+    rui.msg.textContent = `Not deleted: ${error.message}`;
+  }
+}
+
+async function archiveRssi() {
+  if (!inspected) return;
+  const reason = rui.reason.value;
+  if (!confirm(`Archive ${inspected}'s current measurement (${POWER_REASON_TEXT[reason]}) `
+      + "and start a new one from now?")) return;
+  rui.archive.disabled = true;
+  rui.msg.textContent = "";
+  try {
+    const response = await fetch("/api/power-runs", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tag: inspected, reason, note: rui.note.value }),
+    });
+    const result = await response.json();
+    if (!result.ok) {
+      rui.msg.textContent = `Not archived: ${result.error}`;
+      return;
+    }
+    rui.note.value = "";
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
+    vhist.runs = result.runs || [];
+    vhist.since = result.current_since || 0;
+    rui.msg.textContent = "Archived. A new measurement starts now.";
+    setViewingRssi(null);
+    rui.range.value = "run";
+    rui.custom.hidden = true;
+    refreshRssi();
+    refreshVoltage();
+  } catch (error) {
+    rui.msg.textContent = `Not archived: ${error.message}`;
+  } finally {
+    rui.archive.disabled = false;
+  }
+}
+
+async function refreshRssi() {
+  if (!inspected || !$("rssi-box").open) return;
+  const mine = ++rhist.seq;           // only the newest request may draw
+  try {
+    const runsResponse = await fetch(`/api/power-runs?tag=${inspected}`);
+    const runs = await runsResponse.json();
+    if (mine !== rhist.seq || runs.error || runs.hex_id !== inspected) return;
+    rhist.runs = runs.runs || [];
+    rhist.since = runs.current_since || 0;
+    drawRunsRssi();
+    if (rhist.viewing != null) return;  // an archived measurement is on the chart
+    const [since, until] = rhistWindow();
+    const response = await fetch(`/api/rssi?tag=${inspected}&since=${since}&until=${until}`);
+    const data = await response.json();
+    if (mine !== rhist.seq || data.error || data.hex_id !== inspected) return;
+    drawRssi(data);
+    drawRssiStats(data);
+  } catch (error) {
+    /* the next refresh tries again */
+  }
+}
+
+const rssiBox = $("rssi-box");
+rssiBox.open = stored("rssi.open", "0") === "1";
+rssiBox.addEventListener("toggle", () => {
+  store("rssi.open", rssiBox.open ? "1" : "0");
+  if (rssiBox.open) refreshRssi();
+});
+rui.runsBox.open = stored("rssi.runs.open", "0") === "1";
+rui.runsBox.addEventListener("toggle", () => {
+  store("rssi.runs.open", rui.runsBox.open ? "1" : "0");
+});
+rui.archive.addEventListener("click", archiveRssi);
+rui.back.addEventListener("click", () => {
+  setViewingRssi(null);
+  refreshRssi();
+});
+rui.range.addEventListener("change", () => {
+  rui.custom.hidden = rui.range.value !== "custom";
+  refreshRssi();
+});
+rui.from.addEventListener("change", refreshRssi);
+rui.to.addEventListener("change", refreshRssi);
+setInterval(() => {
+  if (inspected && !ui.inspector.hidden) refreshRssi();
 }, 30000);

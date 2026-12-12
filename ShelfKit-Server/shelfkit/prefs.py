@@ -50,7 +50,7 @@ CHOICES = {
 }
 # The inspector sections the page can reorder (data-section in static/index.html). A key
 # the page does not know is dropped, and one missing from a saved order goes at the end.
-INSPECTOR_SECTIONS = ("battery", "details", "wireless", "firmware", "readback", "remove")
+INSPECTOR_SECTIONS = ("battery", "signal", "details", "wireless", "firmware", "readback", "remove")
 SHELF_NAME_MAX = 40
 SHELF_NAMES_MAX = 200
 

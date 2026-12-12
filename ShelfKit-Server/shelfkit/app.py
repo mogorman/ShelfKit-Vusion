@@ -74,6 +74,7 @@ RE_RSP = re.compile(r"^RSP ([0-9a-fA-F]{4,8}) cmd=([0-9a-fA-F]{2})\b")
 #   POLL src=15b3 ... fw=0.0.1-7 avg=50uA life=516d
 RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-([0-9a-fA-F]{1,4}) avg=(\d+)uA life=(\d+)d\b")
 RE_POLL_VDD = re.compile(r"\bvdd=([0-9a-fA-F]{4})\b")
+RE_POLL_RSSI = re.compile(r"\brssi=(-?[0-9]+)\b")
 # Every poll carries the CRC-16 of the image the tag last refreshed (imgchk=XXXX, 0000 = none).
 # The server compares it to what it pushed (tag_intended) to know which tags drifted.
 RE_POLL_IMGCHK = re.compile(r"\bimgchk=([0-9a-fA-F]{4})\b")
@@ -508,6 +509,31 @@ class App:
         out["points"] = [[round(t, 1), round(v, 3)] for t, v in points]
         return out
 
+    def rssi_history(self, hex_id: str, since: float, until: float,
+                     max_points: int = 1200) -> dict:
+        """A tag's signal-strength readings (the hub's rssi) in [since, until] for the chart."""
+        hex_id = hex_id.upper()
+        points = self.store.rssi_between(hex_id, since, until) if self.store else []
+        out = {"hex_id": hex_id, "since": since, "until": until, "count": len(points),
+               "points": [], "stats": None}
+        if not points:
+            return out
+        n = len(points)
+        t0 = points[0][0]
+        rs = [dbm for _t, dbm in points]
+        out["stats"] = {
+            "first_at": points[0][0], "last_at": points[-1][0],
+            "first_dbm": rs[0], "last_dbm": rs[-1],
+            "min_dbm": min(rs), "max_dbm": max(rs),
+            "mean_dbm": round(sum(rs) / n, 1),
+            "span_h": round((points[-1][0] - t0) / 3600.0, 2),
+        }
+        if n > max_points:                     # thin out evenly, keep the newest reading
+            step = n / max_points
+            points = [points[int(i * step)] for i in range(max_points - 1)] + [points[-1]]
+        out["points"] = [[round(t, 1), dbm] for t, dbm in points]
+        return out
+
     # ── archived power measurements ──────────────────────────────────────────
     # A measurement is one stretch of a tag's voltage history under one battery and one
     # firmware. Archiving closes the current one - its readings, stats and the firmware the
@@ -537,12 +563,15 @@ class App:
         history = self.voltage_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         if not history["count"]:
             return {"ok": False, "error": "no readings since the last archive: nothing to keep"}
+        rssi = self.rssi_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         fw = self._fw_of(int(hex_id, 16), now)
         fw_text = f"{fw['version']}-{fw['build']:04x}" if fw else None
         note = (note or "").strip()[:200] or None
         stats = {**history["stats"], "count": history["count"]}
+        rssi_stats = {**rssi["stats"], "count": rssi["count"]} if rssi["stats"] else None
         run_id = self.store.add_power_run(hex_id, since or stats["first_at"], now,
-                                          reason, note, fw_text, stats, history["points"])
+                                           reason, note, fw_text, stats, history["points"],
+                                           rssi_stats, rssi["points"] or None)
         drain = stats.get("drain_mv_per_day")
         self._event("power", hex_id,
                     f"measurement archived ({self.POWER_REASONS[reason].lower()}"
@@ -671,6 +700,7 @@ class App:
         fw_event = None
         fw_store = None
         volt_store = None
+        rssi_store = None
         with self.lock:
             pane = self.panes.get(key)
             if pane is None:
@@ -700,6 +730,9 @@ class App:
                 if vdd:
                     self.tag_vdd[addr] = (int(vdd.group(1), 16), time.time())
                     volt_store = (f"{addr:04X}", int(vdd.group(1), 16), time.time())
+                rssi = RE_POLL_RSSI.search(text)
+                if rssi:
+                    rssi_store = (f"{addr:04X}", int(rssi.group(1)))
                 imgchk = RE_POLL_IMGCHK.search(text)
                 if imgchk:
                     self.tag_imgchk[addr] = int(imgchk.group(1), 16)
@@ -730,6 +763,8 @@ class App:
                                  info["avg_ua"], info["life_days"], info["at"])
         if volt_store is not None and self.store is not None:
             self.store.add_voltage(*volt_store)     # every reading, for the history chart
+        if rssi_store is not None and self.store is not None:
+            self.store.add_rssi(*rssi_store)        # every poll, for the signal chart
         if fw_event is not None:
             self._event(*fw_event)
         if learn:

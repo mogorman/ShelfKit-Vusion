@@ -11,6 +11,7 @@ long-lived poll connection per browser tab. The API is small and boring:
                                "allow_partial": false}  start flashing (one at a time)
     POST /api/flash/cancel     stop it (the chip may be left half-programmed)
     GET  /api/voltage?tag=0100&since=<unix>&until=<unix>   a tag's voltage readings and drain
+    GET  /api/rssi?tag=0100&since=<unix>&until=<unix>      a tag's signal-strength readings (hub rssi)
     GET  /api/power-runs?tag=0100   a tag's archived power measurements (+ where the current starts)
     GET  /api/power-runs?id=7       one archived measurement with its readings
     POST /api/power-runs       {"tag": "0100", "reason": "battery"|"firmware"|"other", "note": ""}
@@ -164,6 +165,17 @@ class Handler(BaseHTTPRequestHandler):
             if not tag or len(tag) > 4 or any(c not in "0123456789ABCDEF" for c in tag):
                 return self._error("tag is a hex id such as 0100")
             return self._json(self.app.voltage_history(tag, since, until))
+        if path == "/api/rssi":
+            import time as _time
+            try:
+                until = float((query.get("until") or [_time.time()])[0])
+                since = float((query.get("since") or [until - 86400.0 * 7])[0])
+            except ValueError:
+                return self._error("since and until are unix times")
+            tag = (query.get("tag") or [""])[0].strip().upper()
+            if not tag or len(tag) > 4 or any(c not in "0123456789ABCDEF" for c in tag):
+                return self._error("tag is a hex id such as 0100")
+            return self._json(self.app.rssi_history(tag, since, until))
         if path == "/api/power-runs":
             run = (query.get("id") or [""])[0]
             if run:
