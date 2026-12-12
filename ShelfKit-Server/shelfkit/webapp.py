@@ -37,7 +37,8 @@ long-lived poll connection per browser tab. The API is small and boring:
                                    debug: write those bytes to the port, echoed in the log
     POST /api/editor               {"fit": "cover", "dither": "threshold"}
     POST /api/image                {"path": "/abs/or/relative.png"}
-    POST /api/image/upload         {"dir": "...", "name": "photo.png", "data": "<base64>"}
+    POST /api/image/upload         {"dir": "...", "name": "photo.png", "data": "<base64>",
+                                    "scratch": false (true = hidden .paint folder, not kept)}
     POST /api/image/delete         {"path": "/abs/or/relative.png"}
     POST /api/preview              render the picked image (does not send)
     POST /api/send                 {"addr": 256, "rows": "64:32"}  queue the editor image;
@@ -247,7 +248,7 @@ class Handler(BaseHTTPRequestHandler):
             if parts == ["api", "image", "upload"]:
                 result = self.app.upload_image(
                     str(body.get("name") or ""), str(body.get("data") or ""),
-                    str(body.get("dir") or ""))
+                    str(body.get("dir") or ""), bool(body.get("scratch")))
                 status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
                 return self._json({"result": result, "state": self.app.state()}, status)
             if parts == ["api", "image", "delete"]:

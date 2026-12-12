@@ -147,6 +147,8 @@
             <p id="editor-image" class="filename">No image picked</p>
             <div class="row">
               <button id="editor-browse" type="button">Browse this computer</button>
+              <button id="editor-paint" type="button"
+                      title="Paint an image at panel size, 152×296">Paint</button>
               <button id="editor-render" class="quiet" type="button"
                       title="Render again, for example after editing the file">Render again</button>
             </div>
@@ -711,6 +713,31 @@
     <div id="picker-list" class="picker-list"></div>
     <input id="picker-upload-file" type="file"
            accept=".png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff" hidden>
+  </dialog>
+
+  <!-- Paint -->
+  <dialog id="paint" class="paint" aria-labelledby="paint-title">
+    <div class="picker-head">
+      <h2 id="paint-title">Paint</h2>
+      <div class="row">
+        <label class="check"><input id="paint-keep" type="checkbox"> Keep in image folder</label>
+        <button id="paint-close" class="quiet" type="button">Close</button>
+      </div>
+    </div>
+    <div class="paint-tools">
+      <button id="paint-color-black" class="swatch" type="button" title="Black">Black</button>
+      <button id="paint-color-white" class="swatch" type="button" title="White">White</button>
+      <button id="paint-color-red" class="swatch" type="button" title="Red">Red</button>
+      <button id="paint-undo" type="button">Undo</button>
+      <button id="paint-clear" type="button">Clear</button>
+      <span class="grow"></span>
+      <button id="paint-done" class="primary" type="button">Use this image</button>
+    </div>
+    <div class="paint-stage">
+      <canvas id="paint-canvas" width="152" height="296" aria-label="Paint area, 152 by 296 pixels, panel size"></canvas>
+    </div>
+    <p class="hint">1:1 with the panel - what you paint is what the tag shows.
+      Without "Keep in image folder" the file goes to a hidden scratch folder.</p>
   </dialog>
 
   <datalist id="port-options"></datalist>

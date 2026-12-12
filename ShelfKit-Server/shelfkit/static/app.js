@@ -159,6 +159,7 @@ const ui = {
 
   editorImage: $("editor-image"),
   editorBrowse: $("editor-browse"),
+  editorPaint: $("editor-paint"),
   editorRender: $("editor-render"),
   editorFit: $("editor-fit"),
   editorFitHint: $("editor-fit-hint"),
@@ -285,6 +286,14 @@ const ui = {
   pickerUpload: $("picker-upload"),
   pickerUploadFile: $("picker-upload-file"),
   pickerCancel: $("picker-cancel"),
+
+  paint: $("paint"),
+  paintKeep: $("paint-keep"),
+  paintCanvas: $("paint-canvas"),
+  paintClose: $("paint-close"),
+  paintUndo: $("paint-undo"),
+  paintClear: $("paint-clear"),
+  paintDone: $("paint-done"),
 
   portOptions: $("port-options"),
   toasts: $("toasts"),
@@ -2185,6 +2194,121 @@ async function deleteImage(path) {
   } catch (err) {
     toast(`Couldn't delete: ${err.message}`, "bad");
   }
+}
+
+// ── paint ──────────────────────────────────────────────────────────────────
+// A 152×296 canvas, 1:1 with the panel. Done exports a PNG and runs it through
+// the normal upload -> pick -> render pipeline, so preview and push are unchanged.
+const PAINT_COLORS = [["paint-color-black", "#000"], ["paint-color-white", "#fff"], ["paint-color-red", "#f00"]];
+const PAINT_BRUSH = 5;
+const PAINT_UNDO_MAX = 20;
+let paintColour = "#000";
+let paintUndo = [];
+
+function paintCtx() {
+  const ctx = ui.paintCanvas.getContext("2d");
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = PAINT_BRUSH;
+  return ctx;
+}
+
+function paintReset() {
+  paintColour = "#000";
+  paintUndo = [];
+  const ctx = paintCtx();
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, ui.paintCanvas.width, ui.paintCanvas.height);
+  for (const [id, colour] of PAINT_COLORS) {
+    $(id).classList.toggle("active", colour === paintColour);
+  }
+}
+
+function paintPoint(event) {
+  const canvas = ui.paintCanvas;
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) * canvas.width) / rect.width,
+    y: ((event.clientY - rect.top) * canvas.height) / rect.height,
+  };
+}
+
+function paintSnapshot() {
+  paintUndo.push(ui.paintCanvas.getContext("2d").getImageData(0, 0, ui.paintCanvas.width, ui.paintCanvas.height));
+  if (paintUndo.length > PAINT_UNDO_MAX) paintUndo.shift();
+}
+
+function paintUndoStep() {
+  const snapshot = paintUndo.pop();
+  if (snapshot) ui.paintCanvas.getContext("2d").putImageData(snapshot, 0, 0);
+}
+
+function paintPickColour(id, colour) {
+  paintColour = colour;
+  for (const [name, value] of PAINT_COLORS) {
+    $(name).classList.toggle("active", value === colour);
+  }
+}
+
+async function paintDone() {
+  try {
+    const data = ui.paintCanvas.toDataURL("image/png").split(",")[1] || "";
+    const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
+    const payload = await postResult("/api/image/upload",
+      { dir: pickerDir, name: `painted-${stamp}.png`, data, scratch: !ui.paintKeep.checked });
+    render(payload.state);
+    await postJSON("/api/image", { path: payload.result.path });
+    ui.paint.close();
+    await renderPreview();
+    toast(ui.paintKeep.checked ? "Painted image saved and ready to push" : "Painted image ready to push");
+  } catch (err) {
+    toast(`Couldn't use the painting: ${err.message}`, "bad");
+  }
+}
+
+ui.editorPaint.addEventListener("click", () => {
+  paintReset();
+  ui.paint.showModal();
+});
+ui.paintClose.addEventListener("click", () => ui.paint.close());
+ui.paintDone.addEventListener("click", paintDone);
+ui.paintUndo.addEventListener("click", paintUndoStep);
+ui.paintClear.addEventListener("click", () => {
+  paintSnapshot();
+  paintReset();
+});
+for (const [id, colour] of PAINT_COLORS) {
+  $(id).addEventListener("click", () => paintPickColour(id, colour));
+}
+{
+  const canvas = ui.paintCanvas;
+  let last = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    paintSnapshot();
+    last = paintPoint(event);
+    const ctx = paintCtx();
+    ctx.strokeStyle = paintColour;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(last.x + 0.01, last.y);   // a tap leaves a dot via the round cap
+    ctx.stroke();
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!last) return;
+    const point = paintPoint(event);
+    const ctx = paintCtx();
+    ctx.strokeStyle = paintColour;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    last = point;
+  });
+  const endStroke = () => { last = null; };
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
 }
 
 // ── queue ──────────────────────────────────────────────────────────────────

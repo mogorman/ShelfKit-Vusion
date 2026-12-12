@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import json
+import urllib.parse
 import sys
 import tempfile
 import threading
@@ -803,6 +804,12 @@ def main() -> int:
         up = post("/api/image/upload", {"dir": str(tmp), "name": "shot.png", "data": png})
         check("an image uploads into the picker's folder",
               up["result"]["ok"] is True and (tmp / "shot.png").is_file(), up)
+        up2 = post("/api/image/upload", {"dir": str(tmp), "name": "scratch.png", "data": png,
+                                         "scratch": True})
+        listed = get("/api/files?dir=" + urllib.parse.quote(str(tmp)))["files"]
+        check("a scratch upload lands in the hidden .paint folder",
+              up2["result"]["ok"] is True and (tmp / ".paint" / "scratch.png").is_file()
+              and not [f for f in listed if f["name"] == "scratch.png"], up2)
         check("the upload is usable in the editor",
               post("/api/image", {"path": str(tmp / "shot.png")})["image"]["name"] == "shot.png")
         try:

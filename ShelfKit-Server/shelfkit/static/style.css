@@ -818,6 +818,37 @@ tr.failed .state-word, tr.failed .detail { color: var(--red); font-weight: 500; 
 .picker-delete:hover, .picker-delete.armed { border-color: var(--red); color: var(--red); }
 .picker-none { padding: 16px; color: var(--ink-2); }
 
+/* paint -------------------------------------------------------------------- */
+.paint {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.paint[open] { display: flex; flex-direction: column; }
+.paint::backdrop { background: rgba(28, 30, 32, 0.55); }
+.paint-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 10px 16px; border-bottom: 1px solid var(--rule);
+}
+.swatch { border: 2px solid var(--rule); border-radius: 2px; padding: 4px 10px; font-size: var(--t-small); }
+.swatch.active { border-color: var(--ink); font-weight: 600; }
+#paint-color-black { background: #000; color: #fff; }
+#paint-color-white { background: #fff; }
+#paint-color-red { background: #f00; color: #fff; }
+.paint-stage { display: flex; justify-content: center; padding: 14px 16px; overflow-y: auto; }
+#paint-canvas {
+  height: min(592px, calc(100vh - 320px));
+  border: 1px solid var(--ink);
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+.paint .hint { margin: 0 16px 12px; }
+
 /* toasts ------------------------------------------------------------------- */
 .toasts {
   position: fixed;

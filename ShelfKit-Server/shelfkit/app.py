@@ -1201,15 +1201,35 @@ class App:
     # A phone photo at most: the panel is 152x296, nobody pushes a video.
     UPLOAD_MAX = 16 * 1024 * 1024
 
-    def upload_image(self, name: str, data: str, where: str) -> dict:
-        """Save one base64 image into a folder the picker is looking at."""
+    def upload_image(self, name: str, data: str, where: str, scratch: bool = False) -> dict:
+        """Save one base64 image into a folder the picker is looking at.
+
+        scratch=True lands it in the hidden .paint subfolder instead: painted
+        images the user did not keep. The picker hides dot-folders, so they stay
+        out of the way while a queued push can still read the file.
+        """
         base = Path(where).expanduser() if where else _default_image_dir()
         try:
             base = base.resolve()
         except OSError:
             base = _default_image_dir()
+        if scratch:
+            base = base / ".paint"
         if not base.is_dir():
-            return {"ok": False, "error": f"{where or 'the image folder'} is not a folder"}
+            try:
+                if scratch:
+                    base.mkdir(parents=True)
+                else:
+                    raise OSError
+            except OSError:
+                return {"ok": False, "error": f"{where or 'the image folder'} is not a folder"}
+            cutoff = time.time() - 3600    # a queued push waits for the next check-in (~2 min), not hours
+            for old in base.iterdir():
+                try:
+                    if old.is_file() and old.stat().st_mtime < cutoff:
+                        old.unlink()
+                except OSError:
+                    pass
         safe = Path(name).name
         if not safe or Path(safe).suffix.lower() not in IMAGE_SUFFIXES:
             return {"ok": False, "error": f"{name or 'that file'} is not an image"}
