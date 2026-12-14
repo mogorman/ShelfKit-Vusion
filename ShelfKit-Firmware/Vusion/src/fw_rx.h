@@ -23,4 +23,9 @@ uint8_t fw_dump_active(void);
 void fw_dump_step(void);
 uint8_t fw_dump_done(uint8_t result);
 
+/* OTA progress report: call fw_status_step() from the main loop while
+ * fw_status_pending() is non-zero. Sends one FW_STATUS frame to the host. */
+uint8_t fw_status_pending(void);
+void fw_status_step(void);
+
 #endif /* FW_RX_H */

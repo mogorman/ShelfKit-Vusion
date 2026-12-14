@@ -405,7 +405,8 @@ class Handler(BaseHTTPRequestHandler):
                 from . import firmware
                 stamp = firmware.file_info(Path(path)) if path else None
                 label = (Path(path).name or "firmware") + (f" {stamp['text']}" if stamp else "")
-                result = self.app.enqueue("firmware", addr, label, path=path)
+                result = self.app.enqueue("firmware", addr, label, path=path,
+                                          build=stamp["build"] if stamp else None)
                 return self._json({"result": result, "state": self.app.state()})
             if len(parts) == 4 and parts[1] == "tags" and parts[3] == "assign":
                 try:

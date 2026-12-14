@@ -70,11 +70,13 @@ RE_POLL = re.compile(r"^POLL src=([0-9a-fA-F]{4,8})\b")
 # The hub logs what it told the tag: cmd=01 "data follows, keep listening", 00 "nothing queued".
 RE_RSP = re.compile(r"^RSP ([0-9a-fA-F]{4,8}) cmd=([0-9a-fA-F]{2})\b")
 # Only the first poll after a tag resets (power-up, OTA update) and a poll the user started
-# by tapping the tag carry these (firmware version + power):
-#   POLL src=15b3 ... fw=0.0.1-7 avg=50uA life=516d
-RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-([0-9a-fA-F]{1,4}) avg=(\d+)uA life=(\d+)d\b")
+# by tapping the tag carry these (firmware version + power). The build is the 16-bit commit
+# number, which the hub prints in decimal (log_dec) - hence up to five digits, e.g. 57191=0xdf67:
+#   POLL src=15b3 ... fw=0.0.5-57191 avg=6693uA life=3d
+RE_POLL_FW = re.compile(r"\bfw=(\d+)\.(\d+)\.(\d+)-([0-9]{1,5}) avg=(\d+)uA life=(\d+)d\b")
 RE_POLL_VDD = re.compile(r"\bvdd=([0-9a-fA-F]{4})\b")
 RE_POLL_RSSI = re.compile(r"\brssi=(-?[0-9]+)\b")
+RE_POLL_UP = re.compile(r"\bup=(\d+)")
 # Every poll carries the CRC-16 of the image the tag last refreshed (imgchk=XXXX, 0000 = none).
 # The server compares it to what it pushed (tag_intended) to know which tags drifted.
 RE_POLL_IMGCHK = re.compile(r"\bimgchk=([0-9a-fA-F]{4})\b")
@@ -229,12 +231,14 @@ class App:
         # told "data follows"; after cmd=00 it closes its receiver within ~250 ms
         self.rsp_cmd: dict[int, tuple[int, float]] = {}
         self.tag_vdd: dict[int, tuple[int, float]] = {}  # addr -> (raw*256, seen_at)
+        self.tag_up: dict[int, int] = {}  # addr -> seconds the tag says it has been up
         # addr -> what the tag reported on its last tapped poll: firmware, power, when
         self.tag_fw: dict[int, dict] = {}
         # name, when, render key (the key lets the Fleet show the frame as a thumb)
         self.tag_push: dict[int, tuple[str, float, str | None]] = {}
         # addr -> CRC-16 the tag reports its glass is showing (from its polls; 0 = none yet)
         self.tag_imgchk: dict[int, int] = {}
+        self.tag_rssi: dict[int, int] = {}  # addr -> last hub-side RSSI (dBm)
         # addr -> the frame we last pushed: {crc, path, fit, dither, rows, mode, at}. A tag
         # whose announced checksum (tag_imgchk) differs from crc is drifting; once the
         # refresh has settled (DRIFT_GRACE_S) the same image is re-queued so the glass
@@ -718,7 +722,7 @@ class App:
                 if fw:
                     major, minor, patch, build, avg, life = fw.groups()
                     major, minor, patch, avg, life = (int(g) for g in (major, minor, patch, avg, life))
-                    build = int(build, 16)
+                    build = int(build, 10)      # the hub prints the build in decimal (log_dec)
                     self.tag_fw[addr] = {
                         "version": f"{major}.{minor}.{patch}", "build": build,
                         "avg_ua": avg, "life_days": life, "at": time.time(),
@@ -726,6 +730,7 @@ class App:
                     fw_store = (f"{addr:04X}", self.tag_fw[addr])
                     fw_event = ("firmware", f"{addr:04X}",
                                 f"{major}.{minor}.{patch}-{build:04x}, avg {avg} uA, ~{life} d")
+                    self._confirm_firmware(addr, build)
                 vdd = RE_POLL_VDD.search(text)
                 if vdd:
                     self.tag_vdd[addr] = (int(vdd.group(1), 16), time.time())
@@ -733,9 +738,13 @@ class App:
                 rssi = RE_POLL_RSSI.search(text)
                 if rssi:
                     rssi_store = (f"{addr:04X}", int(rssi.group(1)))
+                    self.tag_rssi[addr] = int(rssi.group(1))
                 imgchk = RE_POLL_IMGCHK.search(text)
                 if imgchk:
                     self.tag_imgchk[addr] = int(imgchk.group(1), 16)
+                up = RE_POLL_UP.search(text)
+                if up:
+                    self.tag_up[addr] = int(up.group(1))
                 counted = addr
                 event = ("sync", f"{addr:04X}", None)
             if RE_BOOTLOADER.match(text):
@@ -830,6 +839,7 @@ class App:
                 detail[str(addr)] = {
                     "count": count,
                     "seen": round(now - self.tag_seen.get(addr, now), 1),
+                    "up": self.tag_up.get(addr),
                     "alias": meta.get("alias"),
                     "notes": meta.get("notes"),
                     "row": meta.get("row"),
@@ -1421,6 +1431,30 @@ class App:
                 break
         return found
 
+    def _confirm_firmware(self, addr: int, reported_build: int) -> None:
+        """The tag just told us what it runs. Settle any firmware job waiting on it:
+        the build we sent means the flash took; anything else means it didn't."""
+        with self.lock:
+            for job in self.queue:
+                if not (job["kind"] == "firmware" and job["addr"] == addr
+                        and job["state"] == "confirming"):
+                    continue
+                expected = job["params"].get("build")
+                if expected is None:
+                    job["state"] = "done"      # no build recorded: treat delivery as success
+                elif reported_build == expected:
+                    job["state"] = "done"
+                    self.note(self.hub_key(),
+                              f"# {addr:04X} confirmed, running build {reported_build:04x}")
+                else:
+                    job["state"] = "failed"
+                    job["error"] = (f"tag still reports build {reported_build:04x}, "
+                                    f"not the sent {expected:04x} - the update did not take")
+                    self.note(self.hub_key(),
+                              f"# {addr:04X} reports build {reported_build:04x}, not the sent "
+                              f"{expected:04x}: the update did not take (weak link?)")
+                break
+
     def flash_firmware(self, addr: int, path: str) -> dict:
         """Stream a new application to a tag (SM_OP_FW_*), over the hub port.
 
@@ -1457,25 +1491,32 @@ class App:
         stamp = firmware.build_info(image)
         self._event("flash", f"{addr:04X}",
                     f"{name} ({len(image)} B" + (f", {stamp['text']}" if stamp else "") + ")")
+        rssi = self.tag_rssi.get(addr)
+        if rssi is not None and rssi < -88:
+            self.note(key, f"# weak signal to {addr:04X} (rssi {rssi} dBm): the transfer may "
+                           f"fail or be slow - move it closer to the hub if it does not take")
         threading.Thread(
             target=self._flash_worker,
-            args=(key, addr, image, name, cancel),
+            args=(key, addr, image, name, cancel, rssi),
             name="flash-firmware",
             daemon=True,
         ).start()
         return {"ok": True, "frames": 2 + (len(image) + firmware.SM_FW_CHUNK - 1) // firmware.SM_FW_CHUNK,
                 "entry": f"{entry:04X}", "bytes": len(image)}
 
-    def _flash_worker(self, key: str, addr: int, image: bytes, name: str, cancel) -> None:
+    def _flash_worker(self, key: str, addr: int, image: bytes, name: str, cancel, rssi) -> None:
         from . import firmware
 
         total = 2 + (len(image) + firmware.SM_FW_CHUNK - 1) // firmware.SM_FW_CHUNK
+        weak = rssi is not None and rssi < -90      # a weak link drops frames: settle between them
+        pace = 0.05 if weak else 0.0
         ok = False
         try:
             if not self._ping_hub(key, cancel):
                 self.note(key, "# hub did not answer P - right port, hub flashed?")
                 return
-            self.note(key, f"# firmware {name}: {len(image)} B, {total} frames -> {addr:04X}")
+            self.note(key, f"# firmware {name}: {len(image)} B, {total} frames -> {addr:04X}"
+                      + (" (weak signal, paced)" if weak else ""))
             for index, payload in enumerate(firmware.frames(image), 1):
                 if cancel.is_set():
                     self.note(key, f"# cancelled at frame {index}/{total}")
@@ -1484,8 +1525,9 @@ class App:
                     if cancel.is_set():
                         self.note(key, f"# cancelled at frame {index}/{total}")
                     else:
-                        self.note(key, f"# gave up at frame {index}/{total} "
-                                       f"(last hub answer: {self.last_answer})")
+                        self.note(key, f"# reached frame {index}/{total} and stopped "
+                                       f"(last hub answer: {self.last_answer}) - the part "
+                                       f"already in the tag is kept for a resume")
                     return
                 with self.lock:
                     self.progress = f"{index}/{total}"
@@ -1493,10 +1535,13 @@ class App:
                     # BEGIN makes the tag erase its flash: give it room before
                     # the first chunk, else that frame just needs a retry
                     cancel.wait(FLASH_ERASE_SETTLE_S)
-                elif index % 100 == 0:
+                elif weak:
+                    cancel.wait(pace)
+                if index % 100 == 0:
                     self.note(key, f"# frame {index}/{total}")
             ok = True
-            self.note(key, f"# {addr:04X} has the new firmware, it is resetting")
+            self.note(key, f"# {addr:04X} got every frame - it confirms when it reports "
+                           "the new version after the reset")
         except Exception as exc:  # noqa: BLE001 - never leave the bar stuck
             self.note(key, f"# flash error: {exc}")
             self._event("error", f"{addr:04X}", str(exc)[:120])
@@ -1506,7 +1551,8 @@ class App:
                 self.sending = False
                 self.send_to = None
                 self.progress = ""
-                self.status = ("firmware sent, the tag is flashing it" if ok
+                self.status = ("firmware delivered - the tag confirms when it reports "
+                               "the new version" if ok
                                else "firmware not sent - see the log")
             self._event("ok" if ok else "fail", f"{addr:04X}", name)
 
@@ -2609,7 +2655,11 @@ class App:
             self._prearm(addr)                 # so that poll is armed when it comes
             return
         with self.lock:
-            job["state"] = "done" if ok else "failed"
+            # A firmware "done" only means every frame was radio-acked by the hub; the
+            # tag proves it took the update by rebooting and reporting the new build.
+            # Until then it stays "confirming", so a weak link that corrupted the image
+            # can't masquerade as a finished flash.
+            job["state"] = "confirming" if (ok and kind == "firmware") else ("done" if ok else "failed")
             job["error"] = None if ok else error
             if ok and params.get("img_crc") is not None:
                 # what this tag should be showing now; its next poll reports what it IS.

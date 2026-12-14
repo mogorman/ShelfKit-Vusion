@@ -38,11 +38,13 @@ const JOB_LABEL = {
   wipe: "Factory reset", read: "Flash read",
 };
 const JOB_STATE = {
-  pending: "Waiting for the tag", running: "Running", done: "Done", failed: "Failed",
+  pending: "Waiting for the tag", running: "Running", confirming: "Delivered - tag to confirm",
+  done: "Done", failed: "Failed",
   cancelled: "Cancelled",
 };
 const JOB_MARK = {
-  pending: "s-waiting", running: "s-sending", done: "s-online", failed: "s-alert",
+  pending: "s-waiting", running: "s-sending", confirming: "s-waiting",
+  done: "s-online", failed: "s-alert",
   cancelled: "s-silent",
 };
 const FIT_TEXT = {
@@ -533,6 +535,7 @@ function tagRows() {
       batteryPct: detail.vdd ? detail.vdd.percent : null,
       fw: detail.fw || null,
       seen,
+      up: detail.up ?? null,
       count: detail.count ?? count,
       push: detail.push || null,
       img: detail.img || null,
@@ -1677,6 +1680,7 @@ function renderInspector() {
   const facts = [
     ["Status", statusWord(row)],
     ["Heard", heardText(row)],
+    ["Uptime", row.up == null ? "—" : ageText(row.up)],
     ["Check-ins", String(row.count)],
     ["Battery", row.battery != null ? `${row.battery.toFixed(2)} V, ${row.batteryPct ?? 0}%` : "No reading", row.low],
     ["Firmware", row.fw

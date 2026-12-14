@@ -674,6 +674,8 @@ void main(void)
 #endif
         if (fw_dump_active())
             fw_dump_step();
+        if (fw_status_pending())
+            fw_status_step();
         if ((img_rx_active() && !img_rx_refreshing()) || fw_rx_active() || fw_dump_active())
             shelfhw_poll_awake();
         else

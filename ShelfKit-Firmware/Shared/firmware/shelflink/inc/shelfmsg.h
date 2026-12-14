@@ -210,4 +210,16 @@
 #define SM_DUMP_CHUNK       26      /* SL_MAX_PAYLOAD - SM_DUMP_HDR */
 #define SM_DUMP_MAX         4096
 
+/*
+ * OTA progress (tag -> hub, one DATA frame, sent once right after BEGIN): the tag
+ * tells the host how much of the image it already holds, so the host can skip the
+ * bytes it has and resume a transfer that a weak link broke part-way.
+ *
+ *   [0] SM_OP_FW_STATUS, [1..2] got (LE, contiguous bytes already in flash),
+ *   [3..4] total (LE), [5..6] CRC-16 of the image (LE) - so the host can tell a
+ *   partial of the SAME image (skip to got) from one of a different one (restart)
+ */
+#define SM_OP_FW_STATUS     15
+#define SM_FW_STATUS_LEN    7       /* opcode + got + total + crc */
+
 #endif /* SHELFMSG_H */
