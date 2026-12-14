@@ -33,6 +33,25 @@
 
 static uint8_t __xdata rsp[SM_RSP_LEN];
 static uint8_t __xdata delay_hint;      /* 10 s units, 0 = no request */
+/* Per-tag delay overrides, in 10 s units: L<hhhh><hh> for a specific tag, L<hh>
+ * for everyone. A tag with an entry gets it instead of delay_hint. RAM only, like
+ * delay_hint - the host re-sends both after a reset. */
+#define DELAY_OVERRIDES   16
+static uint16_t __xdata delay_id[DELAY_OVERRIDES];
+static uint8_t __xdata delay_val[DELAY_OVERRIDES];
+
+/* The delay a poll reply should carry for this tag: its override, else the global hint.
+ * The loop index is __xdata: the hub's IRAM overlay is already full. */
+static uint8_t delay_for(uint16_t src)
+{
+    uint8_t __xdata i;
+
+    for (i = 0; i < DELAY_OVERRIDES; i++) {
+        if (delay_id[i] == src)
+            return delay_val[i];
+    }
+    return delay_hint;
+}
 /* Tags the host has data queued for: their next poll reply carries SM_CMD_DATA
  * so the tag keeps listening instead of closing its window after the grace. */
 #define PREARM_SLOTS 4
@@ -461,14 +480,58 @@ static void host_line(void)
             }
         }
         else if (line[0] == 'L') {
-            /* L<hh>: ask every tag to wait hh*10 s longer before its next poll */
-            int8_t hi = (line_len >= 3) ? hexval(line[1]) : -1;
-            int8_t lo = (line_len >= 3) ? hexval(line[2]) : -1;
-            if (hi >= 0 && lo >= 0) {
-                delay_hint = (uint8_t)((hi << 4) | lo);
-                log_puts("OK delay\r\n");
+            /* L<hh>: ask every tag to wait hh*10 s longer before its next poll.
+             * L<hhhh><hh>: the same for one tag only; hh=00 takes the override off. */
+            /* The locals are __xdata: the hub's IRAM overlay is already full. */
+            int8_t __xdata hi, lo;
+            uint8_t __xdata i;
+
+            if (line_len >= 7) {
+                int8_t __xdata a0 = hexval(line[1]);
+                int8_t __xdata a1 = hexval(line[2]);
+                int8_t __xdata a2 = hexval(line[3]);
+                int8_t __xdata a3 = hexval(line[4]);
+
+                hi = hexval(line[5]);
+                lo = hexval(line[6]);
+                if (a0 < 0 || a1 < 0 || a2 < 0 || a3 < 0 || hi < 0 || lo < 0) {
+                    log_puts("ERR hex\r\n");
+                } else {
+                    uint16_t __xdata who = (uint16_t)((a0 << 12) | (a1 << 8) | (a2 << 4) | a3);
+                    uint8_t __xdata val = (uint8_t)((hi << 4) | lo);
+
+                    if (!who) {
+                        log_puts("ERR id\r\n");
+                    } else if (val) {
+                        for (i = 0; i < DELAY_OVERRIDES && delay_id[i] != who; i++)
+                            ;
+                        if (i == DELAY_OVERRIDES)
+                            for (i = 0; i < DELAY_OVERRIDES && delay_id[i]; i++)
+                                ;
+                        if (i == DELAY_OVERRIDES) {
+                            log_puts("ERR full\r\n");
+                        } else {
+                            delay_id[i] = who;
+                            delay_val[i] = val;
+                            log_puts("OK delay\r\n");
+                        }
+                    } else {
+                        for (i = 0; i < DELAY_OVERRIDES && delay_id[i] != who; i++)
+                            ;
+                        if (i < DELAY_OVERRIDES)
+                            delay_id[i] = 0;      /* removing what was never set is fine */
+                        log_puts("OK delay\r\n");
+                    }
+                }
             } else {
-                log_puts("ERR hex\r\n");
+                hi = (line_len >= 3) ? hexval(line[1]) : -1;
+                lo = (line_len >= 3) ? hexval(line[2]) : -1;
+                if (hi >= 0 && lo >= 0) {
+                    delay_hint = (uint8_t)((hi << 4) | lo);
+                    log_puts("OK delay\r\n");
+                } else {
+                    log_puts("ERR hex\r\n");
+                }
             }
         }
         else if (line[0] == 'T')
@@ -563,7 +626,7 @@ static void on_rx(const struct sl_rx __xdata *rx)
         if (rx->dup && rx->src == armed_src && rx->seq == armed_seq)
             rsp[SM_RSP_CMD] = SM_CMD_DATA;
         rsp[SM_RSP_RSSI] = (uint8_t)(int8_t)rx->rssi;
-        rsp[SM_RSP_DELAY] = delay_hint;
+        rsp[SM_RSP_DELAY] = delay_for(rx->src);
         rr = sl_reply(rx, SL_T_POLL_RSP, rsp, SM_RSP_LEN);
         /* Which flag the tag was told: cmd=01 means "data follows, keep the
          * receiver open", 00 means "nothing queued, close after the grace". It

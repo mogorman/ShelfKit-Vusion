@@ -755,6 +755,7 @@ class App:
             self._drift_check(counted)          # its checksum drifted: re-push the frame
         if hub_booted:
             self._rearm_pending()               # a reset hub forgot every pre-arm
+            self._reapply_poll_delays()         # and every poll cadence
         if event is not None:
             self._event(*event)
         if fw_store is not None and self.store is not None:
@@ -880,6 +881,10 @@ class App:
                 "hub_caps": self.hub_capabilities(),
                 "hub_display": self.hubdisp.info(),
                 "prefs": self._prefs_view(),
+                "hub_poll": {
+                    "delay_s": self.prefs["hub_poll_delay_s"],
+                    "tags": dict(self.prefs["tag_poll_delay_s"]),
+                },
                 "flash": self.flash.info(),
                 "editor": {
                     "fit": self.fit,
@@ -1533,15 +1538,20 @@ class App:
                 if self.sending and self.send_to == addr:
                     targets.discard(addr)
             targets &= set(self.tags)
+            prefs = None
             for addr in targets:
                 self.tags.pop(addr, None)
                 self.tag_seen.pop(addr, None)
                 self.tag_push.pop(addr, None)
                 self.tag_meta.pop(addr, None)
+                if self.prefs["tag_poll_delay_s"].pop(f"{addr:04X}", None) is not None:
+                    prefs = dict(self.prefs)    # its poll-cadence override goes with it
             hexes = sorted(f"{addr:04X}" for addr in targets)
 
         if hexes and self.store is not None:
             self.store.forget_tags(hexes)
+        if prefs is not None:
+            self._save_setting(prefs_mod.SETTING_KEY, prefs)
         if hexes and self.inkhost is not None:
             self.inkhost.forget_tags(hexes)
         if hexes:
@@ -2293,6 +2303,87 @@ class App:
         pane.worker.write(f"Q{addr:04x}\n".encode("ascii"))
         threading.Thread(target=self._confirm_prearm, args=(key, addr, start),
                          name=f"prearm-{addr:04x}", daemon=True).start()
+
+    # ── tag poll cadence ────────────────────────────────────────────────────
+    # The hub hands every tag a delay hint (10 s units) in its poll reply, and the
+    # tags treat it as a floor on how often they check in. The hub keeps it in RAM,
+    # so a reset hub needs the stored values sent again (see the boot banner).
+    RE_DELAY_ANSWER = re.compile(r"^(OK delay|ERR \w+)")
+    DELAY_WAIT_S = 1.0
+
+    def _send_delay(self, command: str, what: str) -> bool:
+        """Send one L... to the hub and wait for `OK delay`; note the pane on failure."""
+        key = self.hub_key()
+        pane = self.panes.get(key)
+        if pane is None or not pane.worker.is_open:
+            self.note(key, f"# poll cadence: {what} not sent, the hub port is not open")
+            return False
+        with self.lock:
+            start = pane.seq
+        if not pane.worker.write(command.encode("ascii")):
+            self.note(key, f"# poll cadence: {what} not sent, the hub port is not open")
+            return False
+        match = self._wait_line(key, self.RE_DELAY_ANSWER, start, self.DELAY_WAIT_S)
+        if match is None or match.group(1) != "OK delay":
+            answer = match.group(1) if match else "no answer"
+            self.note(key, f"# poll cadence: the hub did not take {what} ({answer})")
+            return False
+        return True
+
+    def _hub_poll(self) -> dict:
+        """The stored cadence for the UI: the global value plus the per-tag overrides."""
+        with self.lock:
+            return {"delay_s": self.prefs["hub_poll_delay_s"],
+                    "tags": dict(self.prefs["tag_poll_delay_s"])}
+
+    def _reapply_poll_delays(self) -> None:
+        """The hub's cadence is RAM: after it boots, send the stored values again."""
+        delay = self.prefs.get("hub_poll_delay_s", 0)
+        if delay:
+            self._send_delay(f"L{delay // 10:02X}\n", f"the stored {delay} s cadence")
+        for hex_id, seconds in sorted(self.prefs.get("tag_poll_delay_s", {}).items()):
+            self._send_delay(f"L{hex_id}{seconds // 10:02X}\n",
+                             f"the stored {seconds} s cadence for {hex_id}")
+
+    def set_hub_poll_delay(self, delay_s) -> dict:
+        """The global cadence for all tags: store it, then ask the hub to use it."""
+        problem = prefs_mod.poll_delay_problem(delay_s)
+        if problem:
+            return {"ok": False, "error": problem}
+        seconds = prefs_mod._poll_delay_seconds(delay_s)
+        with self.lock:
+            self.prefs["hub_poll_delay_s"] = seconds
+            prefs = dict(self.prefs)
+        self._save_setting(prefs_mod.SETTING_KEY, prefs)
+        ok = self._send_delay(f"L{seconds // 10:02X}\n", f"the {seconds} s cadence")
+        if ok:
+            detail = f"every {seconds} s" if seconds else "back to the normal rate"
+            self._event("poll", None, f"all tags: {detail}")
+        return {"ok": ok, "hub_poll": self._hub_poll()}
+
+    def set_tag_poll_delay(self, hex_id, delay_s) -> dict:
+        """One tag's cadence: 0 takes its override off, back to the global hint."""
+        problem = prefs_mod.tag_poll_delay_problem(hex_id, delay_s)
+        if problem:
+            return {"ok": False, "error": problem}
+        addr = int(str(hex_id).strip(), 16)
+        hex_id = f"{addr:04X}"
+        seconds = prefs_mod._poll_delay_seconds(delay_s)
+        with self.lock:
+            tags = dict(self.prefs["tag_poll_delay_s"])
+            if seconds:
+                tags[hex_id] = seconds
+            else:
+                tags.pop(hex_id, None)
+            self.prefs["tag_poll_delay_s"] = tags
+            prefs = dict(self.prefs)
+        self._save_setting(prefs_mod.SETTING_KEY, prefs)
+        ok = self._send_delay(f"L{hex_id}{seconds // 10:02X}\n",
+                              f"{'the ' + str(seconds) + ' s cadence' if seconds else 'normal cadence'} for {hex_id}")
+        if ok:
+            detail = f"every {seconds} s" if seconds else "back to the hub's cadence"
+            self._event("poll", hex_id, detail)
+        return {"ok": ok, "hub_poll": self._hub_poll()}
 
     RE_PREARM_ANSWER = re.compile(r"^(OK data|ERR \w+)")
     PREARM_TRIES = 4

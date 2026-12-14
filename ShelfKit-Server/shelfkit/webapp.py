@@ -16,7 +16,10 @@ long-lived poll connection per browser tab. The API is small and boring:
     GET  /api/power-runs?id=7       one archived measurement with its readings
     POST /api/power-runs       {"tag": "0100", "reason": "battery"|"firmware"|"other", "note": ""}
                                archive the current measurement and start a new one
-    POST /api/power-runs/delete    {"id": 7}
+     POST /api/power-runs/delete    {"id": 7}
+     POST /api/hub-poll             {"delay_s": 0}  all tags' poll cadence (0 = their normal
+                                rate, else 10..2550 in steps of 10), sent to the hub
+     POST /api/tags/0100/poll       {"delay_s": 0}  one tag's cadence (0 = follow the hub)
     GET  /api/aliases.csv      every tag's alias, notes, shelf and slot as a CSV download
     POST /api/aliases          {"csv": "hex_id,alias,..."}  apply a CSV (blank cells clear)
     POST /api/prefs            {"late_after_s": 330, ...}  page settings, validated and stored
@@ -305,6 +308,16 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.archive_power(tag, str(body.get("reason") or ""),
                                                 str(body.get("note") or ""))
                 return self._json(result, HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST)
+            if parts == ["api", "hub-poll"]:
+                # {"delay_s": 0} all tags poll at their normal rate; 10..2550 in steps of 10
+                result = self.app.set_hub_poll_delay(body.get("delay_s"))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({**result, "state": self.app.state()}, status)
+            if len(parts) == 4 and parts[1] == "tags" and parts[3] == "poll":
+                # {"delay_s": 0} the tag follows the hub again; 10..2550 overrides it
+                result = self.app.set_tag_poll_delay(parts[2], body.get("delay_s"))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({**result, "state": self.app.state()}, status)
             if parts == ["api", "power-runs", "delete"]:
                 try:
                     run_id = int(body.get("id"))

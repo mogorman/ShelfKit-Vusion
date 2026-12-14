@@ -132,6 +132,9 @@ class FakePort:
             self.feed("AX8052 Bootloader V1.1 Checksum 0xA7D2\r\n")
         elif line == "K":
             self.feed("OK\r\n")
+        elif (line.startswith("L") and len(line) in (3, 7)
+                and all(c in "0123456789ABCDEF" for c in line[1:])):
+            self.feed("OK delay\r\n")
         elif line == "R":
             self.booted = True
         elif line.startswith(":"):
@@ -328,6 +331,57 @@ def main() -> int:
         deleted = post("/api/power-runs/delete", {"id": archived["id"]})
         check("an archive can be deleted", deleted.get("ok") is True
               and deleted["runs"] == [] and deleted["current_since"] == 0, deleted)
+
+        # the tag poll cadence: stored, sent to the hub, and re-sent when it reboots
+        hub = PORTS["SMOKE1"]
+        def wait_lines(pred, secs=3.0):
+            end = time.time() + secs
+            while time.time() < end:
+                if pred(hub.written):
+                    return True
+                time.sleep(0.05)
+            return False
+        check("no poll cadence set yet",
+              get("/api/state")["hub_poll"] == {"delay_s": 0, "tags": {}},
+              get("/api/state")["hub_poll"])
+        set_global = post("/api/hub-poll", {"delay_s": 60})
+        check("the global cadence is stored and sent",
+              set_global.get("ok") is True
+              and set_global["hub_poll"] == {"delay_s": 60, "tags": {}}
+              and wait_lines(lambda w: "L06" in w), set_global)
+        set_tag = post("/api/tags/0100/poll", {"delay_s": 120})
+        check("a per-tag override is stored and sent",
+              set_tag.get("ok") is True
+              and set_tag["hub_poll"]["tags"] == {"0100": 120}
+              and wait_lines(lambda w: "L01000C" in w), set_tag)
+        for path, body in (("/api/hub-poll", {"delay_s": 7}),
+                           ("/api/tags/0100/poll", {"delay_s": 7})):
+            try:
+                post(path, body)
+                refused = False
+            except urllib.error.HTTPError as err:
+                refused = err.code == 400
+            check(f"a cadence off the 10 s grid is refused ({path})", refused)
+        check("the cadence survives in the state",
+              get("/api/state")["hub_poll"] == {"delay_s": 60, "tags": {"0100": 120}},
+              get("/api/state")["hub_poll"])
+        # a rebooted hub lost its RAM: the server sends the stored values again
+        global_before, tag_before = hub.written.count("L06"), hub.written.count("L01000C")
+        PORTS["SMOKE1"].feed("*** ShelfKit hub, node 0001 net 5a dump=1 batch=1 show=1\r\n")
+        check("the hub reboot re-applies the stored cadences",
+              wait_lines(lambda w: w.count("L06") > global_before
+                         and w.count("L01000C") > tag_before), hub.written)
+        clear_tag = post("/api/tags/0100/poll", {"delay_s": 0})
+        check("0 takes a tag's override off",
+              clear_tag.get("ok") is True and clear_tag["hub_poll"]["tags"] == {}
+              and wait_lines(lambda w: "L010000" in w), clear_tag)
+        PORTS["SMOKE1"].feed("POLL src=0200 seq=01 rssi=-40 up=5s att=1 hubrssi=-41 vdd=0310\r\n")
+        time.sleep(0.2)
+        post("/api/tags/0200/poll", {"delay_s": 60})
+        forget = post("/api/tags/0200/forget", {})
+        check("forgetting a tag drops its override",
+              forget["result"].get("forgot") == 1
+              and get("/api/state")["hub_poll"]["tags"] == {}, forget)
 
         # the Editor's render path - the one that used to raise
         image = str((REPO / "Resources" / "polyform-eink.png").resolve())

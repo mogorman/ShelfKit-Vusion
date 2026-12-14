@@ -110,10 +110,17 @@ void tag_poll_soon(uint32_t seconds) __reentrant
 static uint32_t next_interval(void) __reentrant
 {
 #if SHELF_POLL_BRINGUP_S > 0
-    /* Bring-up: keep transmitting at a fixed rate regardless of replies, misses,
-     * weak RSSI or the hub's delay hint. */
-    last_interval = (uint16_t)SHELF_POLL_BRINGUP_S;
-    return (uint32_t)SHELF_POLL_BRINGUP_S;
+    /* Bring-up: transmit at a fixed rate regardless of replies, misses or weak
+     * RSSI. The hub's delay hint still applies as a floor, so the host can slow a
+     * tag down (SHELF_POLL_BRINGUP_S is the practical minimum). */
+    {
+        uint32_t interval = SHELF_POLL_BRINGUP_S;
+
+        if (ap_delay_s > interval)
+            interval = ap_delay_s;
+        last_interval = (interval > 0xFFFFUL) ? 0xFFFF : (uint16_t)interval;
+        return interval;
+    }
 #else
     uint32_t interval = SHELF_POLL_INTERVAL_S;
     uint32_t uptime_s = wtimer0_curtime() / SHELFHW_TICKS_PER_S;

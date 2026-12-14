@@ -207,6 +207,9 @@ const ui = {
   displayBump: $("display-bump"),
   displayResult: $("display-result"),
   displayShown: $("display-shown"),
+  pollDelay: $("poll-delay"),
+  pollDelayApply: $("poll-delay-apply"),
+  pollDelayStatus: $("poll-delay-status"),
 
   inspector: $("inspector"),
   inspectorId: $("inspector-id"),
@@ -229,6 +232,10 @@ const ui = {
   inspectorSave: $("inspector-save"),
   inspectorNewId: $("inspector-newid"),
   inspectorAssign: $("inspector-assign"),
+  inspectorPoll: $("inspector-poll"),
+  inspectorPollApply: $("inspector-poll-apply"),
+  inspectorPollStatus: $("inspector-poll-status"),
+  inspectorPollGlobal: $("inspector-poll-global"),
   inspectorFw: $("inspector-fw"),
   inspectorFlash: $("inspector-flash"),
   inspectorFwStatus: $("inspector-fw-status"),
@@ -1646,6 +1653,23 @@ function renderInspector() {
   ui.inspectorForm.dataset.saved = saved;
   paintGlass(ui.inspectorGlass, row, 4);
 
+  // the per-tag cadence: show the global value for context, and only touch the box when the
+  // committed override actually changed - a poll cycle must not wipe a value that has been
+  // typed but not applied yet (that made Apply send 0 and toast "follows the hub").
+  const poll = state?.hub_poll || { delay_s: 0, tags: {} };
+  const override = poll.tags[row.hex];
+  const shown = override === undefined ? "" : String(override);
+  if (document.activeElement !== ui.inspectorPoll && ui.inspectorPoll.dataset.shown !== shown) {
+    ui.inspectorPoll.value = shown;
+    ui.inspectorPoll.dataset.shown = shown;
+  }
+  const globalS = Number(poll.delay_s || 0);
+  const currentText = override !== undefined
+    ? `Currently: every ${override} s (this tag's own setting)`
+    : (globalS ? `Currently: every ${globalS} s (following the hub)`
+               : "Currently: adaptive (the tag's normal rate)");
+  setText(ui.inspectorPollGlobal, currentText);
+
   const newest = (state?.firmware || []).find(
     (file) => file.ok && file.build && !/hub|bootloader/i.test(file.name));
   const fwTag = row.fw ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` : null;
@@ -2693,6 +2717,8 @@ function renderHub() {
   if (active !== ui.displayTitle) ui.displayTitle.value = display.title ?? "";
   if (active !== ui.displayTimeout) ui.displayTimeout.value = display.timeout_s ?? "";
   if (active !== ui.displayInterval) ui.displayInterval.value = display.min_interval_s ?? "";
+  const poll = state?.hub_poll || { delay_s: 0, tags: {} };
+  if (active !== ui.pollDelay) ui.pollDelay.value = poll.delay_s ?? 0;
   const blind = caps.show === false;
   ui.displayWarning.hidden = !blind;
   setText(ui.displayWarning, blind
@@ -3415,6 +3441,36 @@ ui.displayBump.addEventListener("click", async () => {
   } catch (err) {
     toast(`Couldn't bump the counter: ${err.message}`, "bad");
   }
+});
+
+ui.pollDelayApply.addEventListener("click", async () => {
+  const seconds = ui.pollDelay.value === "" ? 0 : Number(ui.pollDelay.value);
+  ui.pollDelayApply.disabled = true;
+  try {
+    await postJSON("/api/hub-poll", { delay_s: seconds });
+    toast(seconds
+      ? `Every tag now checks in about every ${seconds} s`
+      : "Every tag is back on its normal rate");
+  } catch (err) {
+    setText(ui.pollDelayStatus, `Not applied: ${err.message}`);
+    toast(`Couldn't change the poll cadence: ${err.message}`, "bad");
+  }
+  ui.pollDelayApply.disabled = false;
+});
+
+ui.inspectorPollApply.addEventListener("click", async () => {
+  const seconds = ui.inspectorPoll.value === "" ? 0 : Number(ui.inspectorPoll.value);
+  ui.inspectorPollApply.disabled = true;
+  try {
+    await postJSON(`/api/tags/${inspected}/poll`, { delay_s: seconds });
+    toast(seconds
+      ? `${inspected} now checks in about every ${seconds} s`
+      : `${inspected} follows the hub's cadence again`);
+  } catch (err) {
+    setText(ui.inspectorPollStatus, `Not applied: ${err.message}`);
+    toast(`Couldn't change the poll cadence: ${err.message}`, "bad");
+  }
+  ui.inspectorPollApply.disabled = false;
 });
 
 ui.settingsForm.addEventListener("submit", submitSettings);

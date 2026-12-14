@@ -28,6 +28,8 @@ DEFAULTS = {
     "public_url": "",         # where phones reach the tag pages (a reverse proxy); "" = here
     "inspector_order": [],    # the tag inspector's sections, top to bottom; [] = page order
     "shelf_names": {},        # {"<shelf number>": "name"}: the groups on the shelf wall
+    "hub_poll_delay_s": 0,    # tag poll cadence for all tags; 0 = the tags' normal rate
+    "tag_poll_delay_s": {},   # {"HEX": seconds}: per-tag overrides; no entry = follow the hub
 }
 # The hub's and the tag's serial ports are also set from the Settings screen, but they
 # live with the panes (see App._plan_ports), not in this dict.
@@ -53,6 +55,58 @@ CHOICES = {
 INSPECTOR_SECTIONS = ("battery", "signal", "details", "wireless", "firmware", "readback", "remove")
 SHELF_NAME_MAX = 40
 SHELF_NAMES_MAX = 200
+
+# The hub's delay hint is one hex byte in 10 s units, so a cadence is 0 (the tags'
+# normal rate) or 10..2550 s in steps of 10. The hub holds this many per-tag
+# overrides (DELAY_OVERRIDES in its main.c).
+POLL_DELAY_MAX_S = 2550
+POLL_DELAY_STEP_S = 10
+TAG_POLL_OVERRIDES_MAX = 16
+
+
+def poll_delay_problem(value) -> str:
+    """0 (normal rate) or 10..2550 in steps of 10; the problem, or ""."""
+    seconds = _poll_delay_seconds(value)
+    if seconds is None:
+        return "the poll cadence must be a whole number of seconds"
+    if seconds == 0:
+        return ""
+    if seconds % POLL_DELAY_STEP_S or not POLL_DELAY_STEP_S <= seconds <= POLL_DELAY_MAX_S:
+        return (f"the poll cadence must be 0 or between {POLL_DELAY_STEP_S} and "
+                f"{POLL_DELAY_MAX_S} seconds, in steps of {POLL_DELAY_STEP_S}")
+    return ""
+
+
+def tag_poll_delay_problem(hex_id, value) -> str:
+    """The problem with one per-tag override: the id must be a 4-hex tag id."""
+    try:
+        addr = int(str(hex_id).strip(), 16)
+    except ValueError:
+        return f"{hex_id!r} is not a hex tag id"
+    if not 0 < addr <= 0xFFFF:
+        return f"{hex_id!r} is not a hex tag id"
+    return poll_delay_problem(value)
+
+
+def _poll_delay_seconds(value):
+    """The value as whole seconds, or None. 0 and empty mean "normal" (0)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if text in ("", "0"):
+            return 0
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if number != int(number):
+        return None
+    return int(number)
 
 
 def clean(options: dict, current: dict | None = None) -> tuple[dict, list[str]]:
@@ -83,6 +137,20 @@ def clean(options: dict, current: dict | None = None) -> tuple[dict, list[str]]:
                 problems.append(problem)
             else:
                 prefs[name] = names
+            continue
+        if name == "hub_poll_delay_s":
+            problem = poll_delay_problem(value)
+            if problem:
+                problems.append(problem)
+            else:
+                prefs[name] = _poll_delay_seconds(value)
+            continue
+        if name == "tag_poll_delay_s":
+            tags, problem = _tag_poll_delays(value)
+            if problem:
+                problems.append(problem)
+            else:
+                prefs[name] = tags
             continue
         if name in BOOLS:
             if isinstance(value, bool):
@@ -149,6 +217,31 @@ def _shelf_names(value) -> tuple[dict[str, str], str]:
         if text:
             names[str(number)] = text
     return names, ""
+
+
+def _tag_poll_delays(value) -> tuple[dict[str, int], str]:
+    """{"HEX": seconds}; 0 means "follow the hub" and is not stored."""
+    if not isinstance(value, dict) or len(value) > TAG_POLL_OVERRIDES_MAX:
+        return {}, f"tag_poll_delay_s must be at most {TAG_POLL_OVERRIDES_MAX} tag overrides"
+    tags: dict[str, int] = {}
+    for key, raw in value.items():
+        try:
+            addr = int(str(key).strip(), 16)
+        except ValueError:
+            return {}, f"{key!r} is not a hex tag id"
+        if not 0 < addr <= 0xFFFF:
+            return {}, f"{key!r} is not a hex tag id"
+        seconds = _poll_delay_seconds(raw)
+        if seconds is None:
+            return {}, f"the poll cadence for {key} must be a whole number of seconds"
+        if seconds == 0:
+            continue
+        if seconds % POLL_DELAY_STEP_S or not POLL_DELAY_STEP_S <= seconds <= POLL_DELAY_MAX_S:
+            return {}, (f"the poll cadence for {key} must be 0 or between "
+                        f"{POLL_DELAY_STEP_S} and {POLL_DELAY_MAX_S} seconds, "
+                        f"in steps of {POLL_DELAY_STEP_S}")
+        tags[f"{addr:04X}"] = seconds
+    return tags, ""
 
 
 def _public_url(value) -> tuple[str, str]:
