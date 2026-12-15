@@ -61,6 +61,11 @@ RE_RUN = re.compile(r"^\s*Run\s+program", re.I)
 AXSDB_NAMES = ("axsdb.exe", "axsdb")
 
 
+def _printable(text: str) -> str:
+    """Keep only printable ASCII; a wrong-baud reply is otherwise unreadable noise."""
+    return "".join(ch for ch in text if 32 <= ord(ch) < 127).strip()
+
+
 def resolve_axsdb(setting: str) -> tuple[str | None, bool]:
     """Find axsdb from the Settings value. Returns (path or None, found by itself).
 
@@ -122,6 +127,8 @@ def axsem_image(name: str) -> bool:
 
 def hex_kind(name: str) -> str:
     low = name.lower()
+    if "-code-" in low:
+        return "code"
     if "-full-" in low:
         return "full"
     if "bootloader" in low:
@@ -484,29 +491,46 @@ class Flasher:
 
     def _bootloader_flash(self, ser, file: Path) -> tuple[str, str | None]:
         self._advance("connect")
-        # BOOT (DTR) held through a reset (RTS) selects the mask-ROM bootloader
-        serial_link._set_line(ser, "rts", False)
-        serial_link._set_line(ser, "dtr", True)
-        serial_link._set_line(ser, "rts", True)
-        time.sleep(0.1)
-        serial_link._set_line(ser, "rts", False)
-        time.sleep(0.1)
-        serial_link._set_line(ser, "dtr", False)
-
+        # BOOT (DTR) held low through a reset (RTS) selects the bootloader, and it
+        # must STAY low: the AX8052 bootloader jumps to the installed app the moment
+        # BOOT reads high, so releasing it before '?' lets the app steal the reset
+        # and the banner never comes (worse over the hub's WS, whose round-trip is
+        # far longer than a direct serial port). _run_serial's reopen releases it.
         banner = ""
-        for _ in range(3):
+        for attempt in range(3):
+            # BOOT low through a reset pulse enters the serial bootloader. Redo
+            # the whole dance on each attempt: if the first reset raced the app
+            # or the line was noisy, a fresh pulse is what recovers it.
+            serial_link._set_line(ser, "rts", False)
+            serial_link._set_line(ser, "dtr", True)
+            serial_link._set_line(ser, "rts", True)
+            time.sleep(0.1)
+            serial_link._set_line(ser, "rts", False)
+            time.sleep(0.1)              # the bootloader starts at 38400
             self._drain(ser)
             ser.write(b"?")
             time.sleep(0.1)
-            banner = self._read_line(ser, 1.0)
-            if banner:
-                self._say(f"Banner: {banner}")
+            # The hub's bootloader prints its OTA lines (``OTA hdr``/``OTA none``)
+            # before the command banner. Judging only the first line makes a
+            # healthy bootloader look wrong, so keep reading lines and accept the
+            # banner wherever it appears.
+            banner = ""
+            end = time.time() + 2.0
+            while time.time() < end:
+                line = _printable(self._read_line(ser, 0.25))
+                if not line:
+                    continue
+                banner = line
+                self._say(f"Banner: {line}")
+                if "Bootloader" in line:
+                    break
             if "Bootloader" in banner:
                 break
         else:
             return "failed", ("The chip didn't answer as a bootloader"
                               + (f" (it said: {banner})" if banner else "")
-                              + ". Check the cable, the power, and that DTR is wired to BOOT.")
+                              + ". Check the cable, the power, and that BOOT/RESET are "
+                                "wired to the firmware pins.")
         self._step("connect", "running", banner)
         if self._cancel.is_set():
             return "cancelled", None
@@ -539,5 +563,14 @@ class Flasher:
         self._advance("run")
         time.sleep(0.1)
         ser.write(b"R")
+        # The application re-inits its UART at 115200 as soon as 'R' runs it, so
+        # move the port now (after the byte is out) instead of waiting for the
+        # reopen; otherwise the app's boot banner is read at 38400 and is garbage.
+        try:
+            ser.flush()
+            ser.baudrate = 115200
+        except (OSError, ValueError, AttributeError):
+            pass
+        serial_link._set_line(ser, "dtr", False)   # release BOOT; the app owns PB3 now
         time.sleep(0.1)
         return "ok", None
