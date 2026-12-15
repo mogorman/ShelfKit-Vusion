@@ -140,6 +140,14 @@ static void arm_poll(uint32_t seconds) __reentrant
 /* How long to wait before the next check-in, from the last result. */
 static uint32_t next_interval(void) __reentrant
 {
+#if SHELF_POLL_BRINGUP_S > 0
+    /* Bring-up: transmit at a fixed rate regardless of replies, misses or weak
+     * RSSI. The hub's delay hint still applies as a floor, so the host can slow a
+     * tag down (SHELF_POLL_BRINGUP_S is the practical minimum). */
+    if (ap_delay_s > SHELF_POLL_BRINGUP_S)
+        return ap_delay_s;
+    return SHELF_POLL_BRINGUP_S;
+#else
     uint32_t interval = SHELF_POLL_INTERVAL_S;
 #if SHELF_WAKE_LPXOSC
     uint32_t uptime_s = wtimer0_curtime() >> 9;
@@ -193,6 +201,7 @@ static uint32_t next_interval(void) __reentrant
     if (ap_delay_s > interval)          /* the hub asked for a longer gap */
         interval = ap_delay_s;
     return interval;
+#endif
 }
 
 #if SHELF_LOG_COMPILED
@@ -716,8 +725,13 @@ void main(void)
     log_puts("radio ok, pll rng=");
     log_dec(axradio_get_pllrange());
     log_puts(", polling every ");
+#if SHELF_POLL_BRINGUP_S > 0
+    log_dec((uint16_t)SHELF_POLL_BRINGUP_S);
+    log_puts(" s (bringup)");
+#else
     log_dec(shelf_cfg_poll_s());
     log_puts(" s");
+#endif
     log_nl();
     shelfhw_log_boot_done();
     shelfhw_led_pulse(SHELFHW_LED_BLUE, SHELFHW_LED_BOOT_PULSE_MS);
@@ -768,6 +782,8 @@ void main(void)
             fw_dump_step();
             fw_mc_step();
         }
+        if (fw_status_pending())
+            fw_status_step();
         if ((img_rx_active() && !img_rx_refreshing()) || fw_rx_active() || fw_dump_active())
             shelfhw_poll_awake();
         else

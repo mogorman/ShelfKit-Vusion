@@ -371,4 +371,15 @@
                              || (op) == SM_OP_NFC_WRITE || (op) == SM_OP_SET_RAIL \
                              || (op) == SM_OP_SET_RADIO || (op) == SM_OP_MC_JOIN)
 
+/*
+ * OTA progress (tag -> hub, one DATA frame, sent once right after BEGIN): the tag
+ * tells the host how much of the image it already holds, so the host can skip the
+ * bytes it has and resume a transfer that a weak link broke part-way.
+ *
+ *   [0] SM_OP_FW_STATUS, [1..2] got (LE, contiguous bytes already in flash),
+ *   [3..4] total (LE), [5..6] CRC-16 of the image (LE)
+ */
+#define SM_OP_FW_STATUS     25
+#define SM_FW_STATUS_LEN    7
+
 #endif /* SHELFMSG_H */
