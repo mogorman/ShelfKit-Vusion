@@ -22,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import hubhost, prefs as prefs_mod
+from . import ws_bridge
 from .firmware import board_name as firmware_board_name
 from .flasher import Flasher, axsdb_problem, resolve_axsdb, same_port
 from .gpio_config import GpioConfig
@@ -207,7 +208,8 @@ def build_specs(ports: list[str], baud: int) -> tuple[list[PortSpec], bool]:
         name, sep, port = raw.partition("=")
         if not sep:
             name, port = chr(ord("A") + i), raw
-        specs.append(PortSpec(name.strip() or chr(ord("A") + i), port.strip(), baud))
+        specs.append(PortSpec(name.strip() or chr(ord("A") + i), port.strip(), baud,
+                              explicit=True))
     while len(specs) < 2:
         used = {spec.port for spec in specs}
         free = next((dev for dev in detected if dev not in used), "")
@@ -272,6 +274,8 @@ class Pane:
             "key": self.key,
             "name": self.spec.name,
             "port": self.spec.port,
+            "hub_ip": (ws_bridge.bridge_peer_ip(self.spec.port)
+                       if ws_bridge.is_ws(self.spec.port) else None),
             "baud": self.spec.baud,
             "live_baud": worker.live_baud,
             "open": worker.is_open,
@@ -294,10 +298,12 @@ class App:
     """The two panes plus the image push, safe to call from request threads."""
 
     def __init__(self, specs: list[PortSpec], auto_open: bool = False, store=None,
-                 display_opts: dict | None = None, gpio_locked: set[str] | None = None) -> None:
+                 display_opts: dict | None = None, gpio_locked: set[str] | None = None,
+                 bridge_hub: bool = False) -> None:
         self.lock = threading.RLock()
         self._arrivals = itertools.count(1)
         self.status = "ready"
+        self.bridge_hub = bridge_hub      # send 'bridge' to the ESP32 hub link at startup
         self.sending = False
         # True while the hub redraws its own panel: its serial line is also the panel's
         # reset, so nothing may be written to it until the refresh is done.
@@ -379,6 +385,12 @@ class App:
                 if self.panes[key].removed:
                     continue                 # removed on the Hubs screen
                 self.open_pane(key)
+        if auto_open and self.bridge_hub:
+            self._send_bridge(self.hub_key())
+        if auto_open:
+            # The hub's boot banner is one-shot: ask for it again so the Hub tab
+            # is populated even when the server starts after the app booted.
+            self._probe_hub_banner(self.hub_key())
 
     # ── persistence ────────────────────────────────────────────────────────
     def _restore(self) -> None:
@@ -396,7 +408,7 @@ class App:
                 pane.removed = True
                 pane.spec.port = pane.worker.spec.port = ""
                 port = None
-            if port:
+            if port and not pane.spec.explicit:
                 pane.spec.port = str(port)
                 pane.worker.spec.port = str(port)
             if isinstance(baud, int) and baud > 0:
@@ -1507,6 +1519,57 @@ class App:
     def _unremove(self, pane) -> None:
         pane.removed = False
         self._save_setting(f"pane.{pane.key}.removed", False)
+
+    def _send_bridge(self, key: str) -> None:
+        """Put the ESP32 hub link into transparent bridge mode, or reuse one."""
+        pane = self.panes.get(key)
+        if pane is None or not pane.worker.is_open:
+            return
+        base = pane.seq
+
+        def seen(*needles: str) -> bool:
+            with self.lock:
+                return any(any(n in text for n in needles)
+                           for seq, _a, _s, text in pane.log if seq > base)
+
+        self.note(key, "# entering hub bridge (waiting for the ESP32 console)")
+        pane.worker.write(b"P\n")
+        time.sleep(0.6)
+        if seen("PONG", "*** ShelfKit hub", "bridge: transparent"):
+            self.note(key, "# hub bridge already active")
+        else:
+            deadline = time.monotonic() + 12.0
+            confirmed = False
+            while time.monotonic() < deadline:
+                if seen("bridge: transparent", "PONG", "*** ShelfKit hub"):
+                    confirmed = True
+                    break
+                pane.worker.write(b"bridge\n")
+                time.sleep(1.0)
+            if not confirmed:
+                self.note(key, "# hub bridge not confirmed; check the ESP32 is flashing")
+                return
+            self.note(key, "# hub bridge active; reboot the ESP32 to leave it")
+        self._probe_hub_banner(key)
+
+    def _probe_hub_banner(self, key: str) -> None:
+        """Ask the hub to reprint its one-shot boot banner with 'V'."""
+        pane = self.panes.get(key)
+        if pane is None or not pane.worker.is_open:
+            return
+        with self.lock:
+            if any("*** ShelfKit hub" in text for _s, _a, _st, text in pane.log):
+                return
+            base = pane.seq
+        for _ in range(3):
+            pane.worker.write(b"V\n")
+            end = time.monotonic() + 0.7
+            while time.monotonic() < end:
+                with self.lock:
+                    if any("*** ShelfKit hub" in text for seq, _a, _s, text in pane.log
+                           if seq > base):
+                        return
+                time.sleep(0.05)
 
     def close_pane(self, key: str) -> None:
         pane = self.panes.get(key)

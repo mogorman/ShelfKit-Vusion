@@ -28,11 +28,17 @@ READ_TIMEOUT_S = 0.05
 
 @dataclass
 class PortSpec:
-    """One pane's device: a display name, the port and the line speed."""
+    """One pane's device: a display name, the port and the line speed.
+
+    `explicit` marks a port the user named on the command line; one wins over a
+    port restored from the store, so `hub=/dev/ttyACM2` is not clobbered by a
+    saved `ws://...`.
+    """
 
     name: str
     port: str
     baud: int = DEFAULT_BAUD
+    explicit: bool = False
 
 
 # The Raspberry Pi's names for its header UART (GPIO14/15) and the second one. pyserial
@@ -76,7 +82,15 @@ def _set_line(ser, line: str, value: bool) -> bool:
 
 
 def _make_serial(spec: PortSpec):
-    """A configured but not yet opened port. Accepts pyserial URLs as well."""
+    """A configured but not yet opened port. Accepts pyserial URLs as well.
+
+    A ws:// (or wss://) port is a hub over IP: the ESP32 bridge, not a serial line.
+    It returns a per-port singleton, so the flasher's close/open-at-38400/reopen
+    all land on the same long-lived WebSocket.
+    """
+    if spec.port.startswith(("ws://", "wss://")):
+        from shelfkit import ws_bridge
+        return ws_bridge.bridge_for(spec)
     if "://" in spec.port:
         return serial.serial_for_url(
             spec.port,

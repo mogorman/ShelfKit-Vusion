@@ -104,6 +104,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="shortest time between two redraws of the hub panel (default 60)")
     ap.add_argument("--hub-display-title", metavar="TEXT", help="header of the hub panel")
     ap.add_argument("--list", action="store_true", help="list serial ports and exit")
+    ap.add_argument("--bridge", action="store_true",
+                    help="at startup, send 'bridge' to the hub port so the ESP32 relays it "
+                         "to the hub at 115200 (stays until the ESP32 is rebooted)")
     ap.add_argument(
         "--no-supervise", action="store_true",
         help="run directly without the restart supervisor (POST /api/admin/restart disabled)",
@@ -150,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.hub_display_title:
         display["title"] = args.hub_display_title
     app = App(specs, auto_open, store=store, display_opts=display or None,
-              gpio_locked={s.name for s in specs if gpio_lines.mapped(s.port)})
+              gpio_locked={s.name for s in specs if gpio_lines.mapped(s.port)},
+              bridge_hub=args.bridge)
     inkhost = app.start_inkservices()      # InkServices apps in inkapps/ (needs the store)
     if inkhost is not None:
         inkhost.start_scheduler()          # @app.every timers; stopped by inkhost.close()
