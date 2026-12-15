@@ -283,8 +283,18 @@ def load_version() -> dict:
     return {key: int(data.get(key, 0)) for key in ("major", "minor", "patch", "build")}
 
 
+def git_build() -> int | None:
+    """The short commit as the 16-bit build number (its first 4 hex digits), or None
+    outside git. So a tag reporting 0.0.0-3d2f is on commit 3d2f...."""
+    commit = git("rev-parse", "--short", "HEAD")
+    try:
+        return int(commit[:4], 16)
+    except ValueError:
+        return None
+
+
 def bump_version(version: dict, part: str | None, set_to: str | None = None) -> dict:
-    """The next build's numbers: build + 1 always, the version only when asked."""
+    """The next build's numbers: the build reflects the git commit, the version only when asked."""
     out = dict(version)
     if set_to:
         out.update(zip(("major", "minor", "patch"), (int(n) for n in set_to.split("."))))
@@ -294,12 +304,12 @@ def bump_version(version: dict, part: str | None, set_to: str | None = None) -> 
         out.update(minor=out["minor"] + 1, patch=0)
     elif part == "patch":
         out["patch"] += 1
-    out["build"] = (out["build"] + 1) & 0xFFFF      # it travels in 16 bits
+    out["build"] = git_build() or (out["build"] + 1) & 0xFFFF      # it travels in 16 bits
     return out
 
 
 def version_text(version: dict) -> str:
-    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']}"
+    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']:04x}"
 
 
 def version_defines(version: dict) -> list[str]:
@@ -325,7 +335,7 @@ def write_build_log(version: dict, results: list[dict], part: str | None) -> Non
     note = f" (version bump: {part})" if part else ""
     with BUILD_LOG.open("a", encoding="utf-8") as log:
         log.write(f"| {datetime.now():%Y-%m-%d %H:%M} | {version['major']}.{version['minor']}."
-                  f"{version['patch']} | {version['build']} | {commit}{' dirty' if dirty else ''} "
+                  f"{version['patch']} | {version['build']:04x} | {commit}{' dirty' if dirty else ''} "
                   f"| {images}{note} |\n")
 
 
@@ -455,7 +465,7 @@ def mem_usage(map_mem: Path) -> str:
 def stale_files(out_dir: Path, folder: str) -> list[Path]:
     """This target's earlier release files: <slug>-latest / <slug>-<version>, .hex and .map.
     Another target whose name starts the same (shelfkit-galileo) is not matched."""
-    pattern = re.compile(rf"^{re.escape(slug(folder))}-(latest|\d[\w.\-]*)\.(hex|map|uf2)$")
+    pattern = re.compile(rf"^{re.escape(slug(folder))}-(latest|\d[\w.\-]*)\.(hex|bin|map|uf2)$")
     return [path for path in out_dir.iterdir() if path.is_file() and pattern.match(path.name)]
 
 
@@ -826,11 +836,47 @@ def bundle(folder: str, tag_hex: Path, boot_hex: Path, out_dir: Path, version: s
     name = build_stem(f"{slug(folder)}-full", version)
     target = out_dir / f"{name}.hex"
     target.write_text(write_hex(merged), encoding="utf-8")
+    # Raw flash image: 0x0000..top with 0xFF gap fill. flash.py reads bytes straight
+    # off this, so it must start at 0 and span the whole merge - not the app slice.
+    bin_target = out_dir / f"{name}.bin"
+    bin_target.write_bytes(bytes(merged.get(a, 0xFF) for a in range(max(merged) + 1)))
     print(f"\n=== one HEX for both ===")
     print(f"  {display(target)}")
+    print(f"  {display(bin_target)}  ({max(merged) + 1} bytes, 0x0000..0x{max(merged):04X}, 0xFF gap fill)")
     print(f"  bootloader 0x{BOOT_BASE:04X}..0x{max(boot):04X}  ({len(boot)} bytes)")
     print(f"  application 0x0003..0x{max(app):04X}  ({len(app)} bytes, entry 0x{entry:04X})")
     print(f"  jump vector 0x{APP_VECTOR:04X} = {entry & 0xFF:02X} {entry >> 8:02X}")
+    return target
+
+
+def app_code(app_hex: Path, out_dir: Path, version: str | None, stem: str) -> Path:
+    """The application as its own linker output (0x0000 reset jump + code).
+
+    Flash it over the serial bootloader (axsem-flasher --esp32), never with a
+    debug adapter. The bootloader's flash_line() decodes the 0x0000 reset jump
+    to set the jump vector at 0xD7FE and leaves 0x0000 pointing at itself (the
+    K-erase re-writes it), so the chip still boots through the bootloader and
+    OTA keeps working - only the app is refreshed. The 0x0000 vector is NOT
+    dropped: without it flash_line() never sets 0xD7FE and the chip reports
+    ERR-no Application. A debug adapter would write 0x0000 -> app and bypass
+    the bootloader instead.
+    """
+    app = read_hex(app_hex)
+    if not app:
+        raise SystemExit(f"{app_hex} is empty")
+    if app.get(0) != 0x02:
+        raise SystemExit(f"{app_hex}: the application does not start with a reset jump")
+    entry = (app[1] << 8) | app[2]
+    if any(a >= BOOT_BASE for a in app):
+        raise SystemExit(f"{app_hex}: the application runs into the bootloader at 0x{BOOT_BASE:04X}")
+    if APP_VECTOR in app or APP_VECTOR + 1 in app:
+        raise SystemExit(f"the app collides with the jump vector at 0x{APP_VECTOR:04X}")
+
+    target = out_dir / f"{build_stem(stem, version)}.hex"
+    target.write_text(write_hex(app), encoding="utf-8")
+    print(f"\n=== app for the serial bootloader (0x0000 kept so it sets 0xD7FE) ===")
+    print(f"  {display(target)}  (entry 0x{entry:04X}; flash via axsem-flasher --esp32, "
+          f"NOT a debug adapter)")
     return target
 
 
@@ -923,9 +969,12 @@ def main(argv: list[str] | None = None) -> int:
     # The names are stable, so a leftover build would sit next to the fresh one and invite
     # flashing the wrong file: the chosen targets' old files go (only theirs).
     stale = [path for folder in chosen for path in stale_files(out_dir, folder)]
-    bundled = [tag for tag in AXSEM_TAGS if tag in chosen and AXSEM_BOOT in chosen]
-    for tag in bundled:
-        stale += stale_files(out_dir, f"{slug(tag)}-full")
+    for tag in AXSEM_TAGS + AXSEM_HUBS:
+        if tag not in chosen:
+            continue
+        if AXSEM_BOOT in chosen:
+            stale += stale_files(out_dir, f"{slug(tag)}-full")
+        stale += stale_files(out_dir, f"{slug(tag)}-code")
     if EFR32_TAG in chosen and EFR32_BOOT in chosen:
         stale += stale_files(out_dir, f"{slug(EFR32_TAG)}-full")
     for path in stale:
@@ -946,14 +995,24 @@ def main(argv: list[str] | None = None) -> int:
     else:
         write_build_log(stamped, results, args.bump)
 
-    full_hexes = []
-    for tag in bundled if not args.no_bundle else []:
-        by_target = {row["target"]: row["hex"] for row in results}
-        try:
-            full_hexes.append(bundle(tag, by_target[tag], by_target[AXSEM_BOOT],
-                                     out_dir, args.version))
-        except SystemExit as exc:
-            print(f"\n!!! could not bundle {tag}: {exc}")
+    bundled = {}
+    appcode = {}
+    by_target = {row["target"]: row["hex"] for row in results}
+    if not args.no_bundle:
+        for tag in AXSEM_TAGS + AXSEM_HUBS:
+            if tag in chosen and AXSEM_BOOT in by_target:
+                try:
+                    bundled[tag] = bundle(tag, by_target[tag], by_target[AXSEM_BOOT],
+                                          out_dir, args.version)
+                except SystemExit as exc:
+                    print(f"\n!!! could not bundle {tag}: {exc}")
+        for tag in AXSEM_TAGS + AXSEM_HUBS:
+            if tag in by_target:
+                try:
+                    appcode[tag] = app_code(by_target[tag], out_dir, args.version,
+                                            f"{slug(tag)}-code")
+                except SystemExit as exc:
+                    print(f"\n!!! could not write {slug(tag)}-code: {exc}")
     if not args.no_bundle and EFR32_TAG in chosen and EFR32_BOOT in chosen:
         by_target = {row["target"]: row["hex"] for row in results}
         try:
@@ -986,13 +1045,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n=== ready to flash: firmware {version_text(stamped)}, logged in {display(BUILD_LOG)} ===")
     for row in results:
         print(f"  {row['hex'].name:<44} {row['bytes']:>8} bytes  {row['usage']}")
-    for full in full_hexes:
-        print(f"\nTag:  python {HERE / 'axsem-flasher.py'} {full} -p COM4")
-        print("      (the full image: bootloader + application + the reset vector that")
-        print("       points at the bootloader. Flashing the application alone overwrites")
-        print("       0x0000 with an ljmp to the application and BYPASSES the bootloader,")
-        print("       so OTA updates can never be applied.)")
-    for hub in (row["hex"] for row in results if row["target"] in AXSEM_HUBS):
+    for tag in AXSEM_TAGS + AXSEM_HUBS:
+        full = bundled.get(tag)
+        if full is None:
+            continue
+        label = "Hub" if tag in AXSEM_HUBS else "Tag"
+        print(f"\n{label}:  {full.with_suffix('.bin')}  (flash this)")
+        if tag in AXSEM_TAGS:
+            print("      (bootloader + application + the reset vector that points at the")
+            print("       bootloader. Flashing the application alone overwrites 0x0000 with")
+            print("       an ljmp to the application and BYPASSES the bootloader, so OTA")
+            print("       updates can never be applied.)")
+        code = appcode.get(tag)
+        if code is not None:
+            print(f"\n{label} app update: {code.name}  (flash over an existing bootloader)")
+            print("      (app code + the 0xD7FE jump vector only; leaves 0x0000->bootloader")
+            print("       intact, so you refresh the app without re-flashing the bootloader.")
+            print("       Flash the -full image once first to lay down the bootloader.)")
+    for hub in (row["hex"] for row in results
+                if row["target"] in AXSEM_HUBS and row["target"] not in bundled):
         print(f"Hub:  python {HERE / 'axsem-flasher.py'} {hub} -p COM4")
     if over_ota and not args.allow_oversize:
         print("\nFAILED: the tag image does not fit the OTA window (see above). "
