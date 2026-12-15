@@ -18,7 +18,7 @@
  * typed in. The grid's order and groups are saved on the server (/api/inkapps/grid).
  */
 (function () {
-  const APPS_POLL_MS = 5000;
+  const APPS_POLL_MS = 30000;
   const HOLD_MS = 550;          // press and hold: the context menu (touch screens)
   const A = {
     list: null,                 // /api/inkapps
