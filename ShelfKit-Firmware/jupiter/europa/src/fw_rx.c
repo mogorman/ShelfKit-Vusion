@@ -78,6 +78,16 @@ static uint8_t __xdata dump_frame[SM_DUMP_HDR + SM_DUMP_CHUNK];
 static const uint8_t __xdata * __xdata msg;
 static uint8_t __xdata msg_len;
 
+/* A partial transfer a weak link broke: the contiguous prefix already in flash,
+ * remembered so the next BEGIN of the same image resumes from it. got only ever
+ * advances by whole chunks, so part_got is always a chunk boundary. */
+static uint16_t __xdata part_total;
+static uint16_t __xdata part_crc;
+static uint16_t __xdata part_got;
+/* one FW_STATUS report owed to the host after BEGIN (sent from the main loop) */
+static uint8_t __xdata st_pending;
+static uint8_t __xdata st_frame[SM_FW_STATUS_LEN];
+
 /* A real chip reset through PCON.SWRESET, not a jump: the bootloader has to
  * start from the same state as a power-on or it can hang on its first flash
  * read. */
@@ -144,7 +154,16 @@ static void board_scan(const uint8_t __xdata *p, uint8_t len)
 
 static void abort_transfer(void)
 {
+    /* Remember a genuine partial so the next BEGIN of the same image can resume:
+     * got is the contiguous prefix already written. A 0-byte start, or a transfer
+     * that reached the end (got==total) with a bad CRC, has nothing to resume. */
+    if (active && got > 0 && got < total) {
+        part_total = total;
+        part_crc = crc_want;
+        part_got = got;
+    }
     active = 0;
+    st_pending = 0;
     extflash_power_down();
 }
 
@@ -170,6 +189,19 @@ static uint8_t erase_area(void)
         if (!extflash_erase(OTA_IMAGE_ADDR + (uint32_t)sector_i * OTA_SECTOR, (uint16_t)OTA_SECTOR))
             return 0;
     return 1;
+}
+
+/* Rebuild crc_calc over the first `upto` bytes already in flash: the running
+ * CRC a resumed transfer starts from. File-scope work area only: this build has
+ * no internal RAM to spare for a function's locals. */
+static void prefix_crc(uint16_t upto)
+{
+    crc_calc = OTA_CRC_INIT;
+    for (off = 0; off < upto; off = (uint16_t)(off + n)) {
+        n = (uint8_t)((upto - off > 64u) ? 64u : (upto - off));
+        extflash_read(OTA_IMAGE_ADDR + off, mc_frame, n);
+        crc_calc = ota_crc16(mc_frame, n, crc_calc);
+    }
 }
 
 static uint16_t __xdata mc_ds;
@@ -343,23 +375,53 @@ static void on_begin(void)
         return;
     }
 
+    /* A weak link that broke the last transfer of this same image left a contiguous
+     * prefix in flash: resume from it. The tail was already erased by that BEGIN, so
+     * nothing there is erased again. */
+    got = (part_total == total && part_crc == crc_want && part_got > 0
+           && part_got < total) ? part_got : 0;
+
     extflash_power_up();
     log_puts("fw begin len=");
     log_dec(total);
     log_puts(" crc=");
     log_hex16(crc_want);
+    if (got) {
+        log_puts(" resume got=");
+        log_dec(got);
+    }
     log_nl();
 
-    if (!erase_area()) {
-        log_puts("fw erase FAILED, flash busy\r\n");
-        abort_transfer();
-        return;
+    if (got) {
+        /* keep the prefix: rebuild the running CRC over it and carry on at `got`.
+         * bd_state is kept too - the board marker in the prefix was already matched. */
+        spi_init();
+        extflash_release_powerdown();
+        if (!extflash_erase(OTA_HDR_ADDR, (uint16_t)OTA_SECTOR)) {
+            log_puts("fw erase FAILED, flash busy\r\n");
+            abort_transfer();
+            return;
+        }
+        prefix_crc(got);
+    } else {
+        if (!erase_area()) {
+            log_puts("fw erase FAILED, flash busy\r\n");
+            abort_transfer();
+            return;
+        }
+        crc_calc = OTA_CRC_INIT;
+        got = 0;
+        bd_state = 0;
     }
-
-    crc_calc = OTA_CRC_INIT;
-    got = 0;
-    bd_state = 0;
     active = 1;
+    st_frame[0] = SM_OP_FW_STATUS;
+    st_frame[1] = (uint8_t)got;
+    st_frame[2] = (uint8_t)(got >> 8);
+    st_frame[3] = (uint8_t)total;
+    st_frame[4] = (uint8_t)(total >> 8);
+    st_frame[5] = (uint8_t)crc_want;
+    st_frame[6] = (uint8_t)(crc_want >> 8);
+    st_pending = 1;
 }
 
 static void on_chunk(void)
@@ -683,4 +745,19 @@ uint8_t fw_rx_active(void)
     if (active && (uint16_t)((uint16_t)wtimer0_curtime() - last_rx) > FW_TIMEOUT_TICKS)
         abort_transfer();
     return active;
+}
+
+/* The owed FW_STATUS report: sent from the main loop, only while the radio is idle.
+ * Best effort: if it is lost the host simply times out and starts from zero. */
+uint8_t fw_status_pending(void)
+{
+    return st_pending;
+}
+
+void fw_status_step(void)
+{
+    if (!st_pending || sl_busy())
+        return;
+    if (sl_send(SL_NODE_HUB, SL_T_DATA, st_frame, SM_FW_STATUS_LEN) == SL_OK)
+        st_pending = 0;
 }

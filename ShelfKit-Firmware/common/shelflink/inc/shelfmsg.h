@@ -284,4 +284,15 @@
 #define SM_MC_JOIN_LEN      10
 #define SM_MC_MAX_CHUNKS    720     /* bitmap bits: OTA_MAX_IMAGE / 64, rounded up */
 
+/*
+ * OTA progress (tag -> hub, one DATA frame, sent once right after BEGIN): the tag
+ * tells the host how much of the image it already holds, so the host can skip the
+ * bytes it has and resume a transfer that a weak link broke part-way.
+ *
+ *   [0] SM_OP_FW_STATUS, [1..2] got (LE, contiguous bytes already in flash),
+ *   [3..4] total (LE), [5..6] CRC-16 of the image (LE)
+ */
+#define SM_OP_FW_STATUS     23
+#define SM_FW_STATUS_LEN    7
+
 #endif /* SHELFMSG_H */

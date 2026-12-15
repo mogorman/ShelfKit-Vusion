@@ -50,6 +50,14 @@
  * this rate (a poll is a few milliseconds of air). */
 #define SHELF_POLL_INTERVAL_S   120
 
+/* Bench bring-up: a fixed check-in rate, ignoring replies and back-off, so a tag
+ * on the desk is never more than a few seconds away. The hub's delay hint still
+ * acts as a floor. Set to 0 for the adaptive rate above. Build a test image with
+ * `--define SHELF_POLL_BRINGUP_S=0` rather than editing this default. */
+#ifndef SHELF_POLL_BRINGUP_S
+#define SHELF_POLL_BRINGUP_S    5
+#endif
+
 /* How long the tag listens after each poll, in seconds. Everything the hub sends
  * (images, firmware, a new identity) follows a POLL, so this window is the only
  * time the tag can be reached. Longer = easier pushes, shorter = less RX time. */
