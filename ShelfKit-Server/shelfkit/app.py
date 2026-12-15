@@ -952,6 +952,31 @@ class App:
         out["points"] = [[round(t, 1), round(v, 3)] for t, v in points]
         return out
 
+    def rssi_history(self, hex_id: str, since: float, until: float,
+                     max_points: int = 1200) -> dict:
+        """A tag's hub-side signal readings in [since, until] for the chart."""
+        hex_id = hex_id.upper()
+        points = self.store.rssi_between(hex_id, since, until) if self.store else []
+        out = {"hex_id": hex_id, "since": since, "until": until, "count": len(points),
+               "points": [], "stats": None}
+        if not points:
+            return out
+        n = len(points)
+        t0 = points[0][0]
+        rs = [dbm for _t, dbm in points]
+        out["stats"] = {
+            "first_at": points[0][0], "last_at": points[-1][0],
+            "first_dbm": rs[0], "last_dbm": rs[-1],
+            "min_dbm": min(rs), "max_dbm": max(rs),
+            "mean_dbm": round(sum(rs) / n, 1),
+            "span_h": round((points[-1][0] - t0) / 3600.0, 2),
+        }
+        if n > max_points:                     # thin out evenly, keep the newest reading
+            step = n / max_points
+            points = [points[int(i * step)] for i in range(max_points - 1)] + [points[-1]]
+        out["points"] = [[round(t, 1), dbm] for t, dbm in points]
+        return out
+
     # ── archived power measurements ──────────────────────────────────────────
     # A measurement is one stretch of a tag's voltage history under one battery and one
     # firmware. Archiving closes the current one - its readings, stats and the firmware the
@@ -1014,12 +1039,15 @@ class App:
         history = self.voltage_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         if not history["count"]:
             return {"ok": False, "error": "no readings since the last archive: nothing to keep"}
+        rssi = self.rssi_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         fw = self._fw_of(int(hex_id, 16), now)
-        fw_text = f"{fw['version']}-{fw['build']}" if fw else None
+        fw_text = f"{fw['version']}-{fw['build']:04x}" if fw else None
         note = (note or "").strip()[:200] or None
         stats = {**history["stats"], "count": history["count"]}
+        rssi_stats = {**rssi["stats"], "count": rssi["count"]} if rssi["stats"] else None
         run_id = self.store.add_power_run(hex_id, since or stats["first_at"], now,
-                                          reason, note, fw_text, stats, history["points"])
+                                          reason, note, fw_text, stats, history["points"],
+                                          rssi_stats, rssi["points"] or None)
         drain = stats.get("drain_mv_per_day")
         self._event("power", hex_id,
                     f"measurement archived ({self.POWER_REASONS[reason].lower()}"
@@ -1208,6 +1236,7 @@ class App:
         shown_event = None
         fw_store = None
         volt_store = None
+        rssi_store = None
         radio_store = None
         board_store = None
         hub_store = None
@@ -1337,7 +1366,9 @@ class App:
                 if rssi:
                     meta = self.tag_meta.setdefault(addr, {"alias": None, "notes": None,
                                                            "row": None, "col": None})
-                    meta["rssi"] = int(rssi.group(1))
+                    level = int(rssi.group(1))
+                    meta["rssi"] = level
+                    rssi_store = (f"{addr:04X}", level)
                 vdd = RE_POLL_VDD.search(text)
                 if vdd:
                     vraw = int(vdd.group(1), 16)
@@ -1384,7 +1415,7 @@ class App:
             threading.Timer(HEARTBEAT_OPEN_DELAY_S, self._on_hub_boot, args=(key,)).start()
         if counted is not None:
             self._store_poll(counted, [e for e in (event, fw_event, shown_event) if e is not None],
-                             hub_store, radio_store, board_store, fw_store, volt_store)
+                             hub_store, radio_store, board_store, fw_store, volt_store, rssi_store)
         elif event is not None:
             self._event(*event)
         if tap is not None:
@@ -1398,7 +1429,7 @@ class App:
         if learn:
             self._learn_boot_state(key)
 
-    def _store_poll(self, addr: int, events: list[tuple], hub, radio, board, fw, volt) -> None:
+    def _store_poll(self, addr: int, events: list[tuple], hub, radio, board, fw, volt, rssi=None) -> None:
         """Everything one check-in said, in one transaction: seven commits cost an SD card more.
         Called after the tag had its answer, as it listens for about 2 s only."""
         if self.store is not None:
@@ -1417,7 +1448,7 @@ class App:
                 f"{addr:04X}", hub_pane=hub[1] if hub else None,
                 radio=radio[1] if radio else None, rail_off=radio[2] if radio else None,
                 board=board[1] if board else None, fw_info=fw[1] if fw else None,
-                voltage=voltage, events=events)
+                voltage=voltage, rssi=rssi[1] if rssi else None, events=events)
         if self.integrations is not None:
             self.integrations.changed()
         self.wake_pollers()
