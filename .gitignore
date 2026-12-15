@@ -28,6 +28,9 @@ __pycache__/
 # ShelfKit-Server state: the SQLite database plus its WAL sidecars
 ShelfKit-Server/data/
 
+# Local server config (serial ports, etc.) read by run-server.sh
+ShelfKit-Server/.env
+
 # Ready-to-flash HEX files from ShelfKit-Firmware/tooling/build-all.py
 Release/
 Shakedown/
@@ -42,3 +45,10 @@ Resources/new-style.png
 
 # Virtual environment made by start.sh / start.cmd
 .venv/
+
+# Devbox local state (nix profile + the python venv it creates); keep devbox.lock tracked
+.devbox/
+
+# PlatformIO build + library dirs (ESP32 Hub-IP firmware)
+.pio/
+.piolibdeps/
