@@ -17,12 +17,15 @@ Exit code 0 = everything passed.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import sys
 import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -171,6 +174,10 @@ class FakePort:
                 self.feed("OK img\r\n")
         elif line.startswith("F"):
             self.feed(f"OK radio {int(line[1:], 16)}\r\n")
+        elif line.startswith("L"):
+            self.feed("OK delay\r\n")
+        elif line.startswith("W"):
+            self.feed("OK wait\r\n")
         elif line[:1] in ("N", "M"):
             raw = bytes.fromhex(line[1:])
             if sum(raw) & 0xFF:
@@ -428,6 +435,48 @@ def main() -> int:
         want = _pv.render(str(SERVER / "data" / "service" / "service-0100.png"), "stretch", "threshold")
         check("the compressed label decodes to the rendered planes",
               planes_from(label_frames) == (bytes(want.bw), bytes(want.red)))
+
+        # a panel-size painting: exported by the browser canvas and queued like an image
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (152, 296), "white").save(buf, "PNG")
+        painted = post("/api/paint", {"tag": "0100",
+                                      "data": base64.b64encode(buf.getvalue()).decode()})["result"]
+        check("a painted image is queued", painted.get("ok") is True and painted.get("queued"),
+              painted)
+        check("the painted image is delivered on the poll", wait_job(painted["queued"]), painted)
+        check("the painting went out through the normal image path",
+              any(j["kind"] == "image" and j["params"].get("path") == painted["path"]
+                  for j in app.queue), painted)
+
+        # saved image upload/list/delete, and queueing one by path (Paint's Upload)
+        up = post("/api/image/upload", {"dir": str(tmp), "name": "shot.png",
+                                        "data": base64.b64encode(buf.getvalue()).decode()})["result"]
+        check("an image uploads into the picture folder",
+              up.get("ok") is True and (tmp / "shot.png").is_file(), up)
+        listed = get(f"/api/images?dir={urllib.parse.quote(str(tmp))}")
+        check("the saved images list includes the upload",
+              listed.get("ok") is True and any(f["name"] == "shot.png" for f in listed["files"]),
+              listed)
+        queued = post("/api/paint", {"tag": "0100", "path": up["path"]})["result"]
+        check("an uploaded image can be queued by path",
+              queued.get("ok") is True and queued.get("queued"), queued)
+        check("the uploaded image is delivered on the poll", wait_job(queued["queued"]), queued)
+        try:
+            post("/api/image/delete", {"path": str(tmp / "not-an-image.txt")})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 400
+        check("a delete refuses a non-image", refused)
+        down = post("/api/image/delete", {"path": up["path"]})["result"]
+        check("an uploaded image deletes",
+              down.get("ok") is True and not (tmp / "shot.png").exists(), down)
+        try:
+            post("/api/image/upload", {"dir": str(tmp), "name": "bad.png", "data": "!!!"})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 400
+        check("a bad upload is refused", refused)
         raw = list(hubhost.image_messages(want.bw, want.red, compress=False))
         check("uncompressed is still 404 frames", len(raw) == RAW_IMAGE_FRAMES, len(raw))
 
@@ -538,6 +587,35 @@ def main() -> int:
               info.get("poll_s") == 1800 and info.get("poll_pending_s") is None, info)
         check("and it is in the database",
               next(r for r in app.store.tags() if r["hex_id"] == "0100").get("poll_s") == 1800)
+
+        # poll cadence: a hub-wide L hint and a one-shot W hint re-sent after each poll
+        cadence = post("/api/hub-poll", {"delay_s": 60})
+        check("the hub-wide cadence is stored and sent as L06",
+              cadence.get("ok") is True and cadence["hub_poll"]["delay_s"] == 60
+              and "L06" in PORTS["SMOKE1"].written, cadence)
+        one = post("/api/tags/0100/poll", {"delay_s": 300})
+        check("a tag's own cadence is stored and sent as W",
+              one.get("ok") is True and one["hub_poll"]["tags"].get("0100") == 300
+              and "W01001e" in PORTS["SMOKE1"].written, one)
+        before = PORTS["SMOKE1"].written.count("W01001e")
+        PORTS["SMOKE1"].feed("POLL src=0100 seq=0b rssi=-30 up=120s att=1 hubrssi=-33 vdd=0300\r\n")
+        end = time.time() + 3
+        while time.time() < end and PORTS["SMOKE1"].written.count("W01001e") <= before:
+            time.sleep(0.05)
+        check("a poll re-arms the tag's W override for its next reply",
+              PORTS["SMOKE1"].written.count("W01001e") > before, PORTS["SMOKE1"].written[-5:])
+        try:
+            post("/api/tags/0100/poll", {"delay_s": 45})
+            refused = False
+        except urllib.error.HTTPError as err:
+            refused = err.code == 400
+        check("a cadence off the 10 s grid is refused", refused)
+        clear = post("/api/tags/0100/poll", {"delay_s": 0})
+        check("0 clears the tag override", clear.get("ok") is True
+              and "0100" not in clear["hub_poll"]["tags"]
+              and "W010000" in PORTS["SMOKE1"].written, clear)
+        post("/api/hub-poll", {"delay_s": 0})
+        check("0 clears the global hint", "L00" in PORTS["SMOKE1"].written)
 
         # the power mode: refused for firmware that does not know it, then like the interval
         saved_fw = app.tag_fw.pop(0x100, None)
@@ -657,6 +735,21 @@ def main() -> int:
         check("an image for another board is refused (unicast)",
               refused.get("ok") is False and "for Io" in refused.get("error", ""), refused)
         fw_bin.write_bytes(marked(0x11))
+        # a delivered firmware job waits for the tag's next report to confirm the build
+        app.queue.append({"id": 99901, "kind": "firmware", "addr": 0x100,
+                          "label": "test firmware", "params": {"build": 0x1234},
+                          "created": time.time(), "state": "confirming", "error": None})
+        app._confirm_firmware(0x100, 0x1234)
+        check("a matching firmware report confirms the job",
+              next(j for j in app.queue if j["id"] == 99901)["state"] == "done")
+        app.queue.append({"id": 99902, "kind": "firmware", "addr": 0x100,
+                          "label": "test firmware", "params": {"build": 0x1234},
+                          "created": time.time(), "state": "confirming", "error": None})
+        app._confirm_firmware(0x100, 0x9999)
+        bad_job = next(j for j in app.queue if j["id"] == 99902)
+        check("a stale build fails the job", bad_job["state"] == "failed"
+              and "did not take" in (bad_job["error"] or ""), bad_job)
+        app.queue = [j for j in app.queue if j["id"] not in (99901, 99902)]
         app.MC_MAX_DELAY_S = 8.0
         hub.mc.clear()
         hub.mc_chunks = (3 + 1024 + 127) // 128

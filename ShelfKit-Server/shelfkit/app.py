@@ -11,6 +11,7 @@ client can ask for "everything after N" instead of re-reading the whole log. A
 
 from __future__ import annotations
 
+import base64
 import itertools
 import re
 import threading
@@ -316,6 +317,7 @@ class App:
         self._armed: dict[int, float] = {}
         self._poll_prev: dict[int, float] = {}  # a tag's check-in before its last one
         self._stagger_at: dict[int, float] = {} # when a tag was last asked to shift (W)
+        self._poll_cmd_lock = threading.Lock()  # one L/W command to the hub at a time
         self._air: deque = deque()              # (when, seconds) the hub transmitted
         self.progress = ""
         self.tags: dict[int, int] = {}
@@ -330,6 +332,7 @@ class App:
         # told "data follows"; after cmd=00 it closes its receiver within ~250 ms
         self.rsp_cmd: dict[int, tuple[int, float]] = {}
         self.tag_vdd: dict[int, tuple[int, float]] = {}  # addr -> (raw*256, seen_at)
+        self.tag_up: dict[int, int] = {}                # addr -> seconds the tag says it has been up
         self._vdd_hist: dict[int, deque] = {}            # addr -> (at, raw, uptime) recent
         # addr -> what the tag reported on its last tapped poll: firmware, power, when
         self.tag_fw: dict[int, dict] = {}
@@ -875,6 +878,7 @@ class App:
         radio_store = None
         board_store = None
         tap = None
+        polled: int | None = None
         with self.lock:
             pane = self.panes.get(key)
             if pane is None:
@@ -892,12 +896,15 @@ class App:
             match = RE_POLL.match(text)
             if match:
                 addr = int(match.group(1), 16)
+                polled = addr
                 self.tags[addr] = self.tags.get(addr, 0) + 1
                 if " dup" not in text:
                     self._poll_prev[addr] = self.tag_seen.get(addr, 0.0)
                 self.tag_seen[addr] = time.time()
                 fw = RE_POLL_FW.search(text)
                 up_seen = RE_POLL_UP.search(text)
+                if up_seen:
+                    self.tag_up[addr] = int(up_seen.group(1))
                 flags = RE_POLL_RADIO.search(text)
                 pf_tap = (bool(int(flags.group(2), 16) & SM_PF_TAP)
                           if flags and RE_POLL_LOAD.search(text) else None)
@@ -935,6 +942,7 @@ class App:
                         "uptime_s": uptime,
                     }
                     fw_store = None if hourly else (f"{addr:04X}", self.tag_fw[addr])
+                    self._confirm_firmware(addr, build)
                     img = RE_POLL_IMG.search(text)
                     refresh = ""
                     if img:
@@ -1002,11 +1010,15 @@ class App:
             self._pump_queue(counted)
             self._rearm_pending()               # its second command, or a slot that came free
             self._maybe_stagger(counted)
+        if polled is not None:
+            self._arm_tag_poll_delay(polled)
         if hub_booted:
             with self.lock:
                 self._armed.clear()             # a reset hub forgot every pre-arm
                 self._fastbaud_failed.discard(key)
             self._rearm_pending()
+            threading.Thread(target=self._reapply_poll_delays, name="poll-cadence",
+                             daemon=True).start()
             threading.Timer(HEARTBEAT_OPEN_DELAY_S, self._on_hub_boot).start()
         if event is not None:
             self._event(*event)
@@ -1278,6 +1290,7 @@ class App:
                 detail[str(addr)] = {
                     "count": count,
                     "seen": round(now - self.tag_seen.get(addr, now), 1),
+                    "up": self.tag_up.get(addr),
                     "alias": meta.get("alias"),
                     "notes": meta.get("notes"),
                     "row": meta.get("row"),
@@ -1350,6 +1363,10 @@ class App:
                 "hub_caps": self.hub_capabilities(),
                 "hub_display": self.hubdisp.info(),
                 "prefs": self._prefs_view(),
+                "hub_poll": {
+                    "delay_s": self.prefs["hub_poll_delay_s"],
+                    "tags": dict(self.prefs["tag_poll_delay_s"]),
+                },
                 "pi": self.gpio.model,           # shows Settings > Raspberry Pi GPIO
                 "flash": self.flash.info(),
                 "multicast": self.mc_state(),
@@ -2113,6 +2130,30 @@ class App:
             })
         return found
 
+    def _confirm_firmware(self, addr: int, reported_build: int) -> None:
+        """The tag just told us what it runs. Settle any firmware job waiting on it:
+        the build we sent means the flash took; anything else means it didn't."""
+        with self.lock:
+            for job in self.queue:
+                if not (job["kind"] == "firmware" and job["addr"] == addr
+                        and job["state"] == "confirming"):
+                    continue
+                expected = job["params"].get("build")
+                if expected is None:
+                    job["state"] = "done"      # no build recorded: treat delivery as success
+                elif reported_build == expected:
+                    job["state"] = "done"
+                    self.note(self.hub_key(),
+                              f"# {addr:04X} confirmed, running build {reported_build:04x}")
+                else:
+                    job["state"] = "failed"
+                    job["error"] = (f"tag still reports build {reported_build:04x}, "
+                                    f"not the sent {expected:04x} - the update did not take")
+                    self.note(self.hub_key(),
+                              f"# {addr:04X} reports build {reported_build:04x}, not the sent "
+                              f"{expected:04x}: the update did not take (weak link?)")
+                break
+
     def flash_firmware(self, addr: int, path: str) -> dict:
         """Stream a new application to a tag (SM_OP_FW_*), over the hub port.
 
@@ -2148,9 +2189,13 @@ class App:
         stamp = firmware.build_info(image)
         self._event("flash", f"{addr:04X}",
                     f"{name} ({len(image)} B" + (f", {stamp['text']}" if stamp else "") + ")")
+        rssi = (self.tag_meta.get(addr) or {}).get("rssi")
+        if rssi is not None and rssi < -88:
+            self.note(key, f"# weak signal to {addr:04X} (rssi {rssi} dBm): the transfer may "
+                           f"fail or be slow - move it closer to the hub if it does not take")
         threading.Thread(
             target=self._flash_worker,
-            args=(key, addr, image, name, cancel),
+            args=(key, addr, image, name, cancel, rssi),
             name="flash-firmware",
             daemon=True,
         ).start()
@@ -2158,9 +2203,12 @@ class App:
                 "entry": f"{entry:04X}", "bytes": len(image),
                 "transfer": "24-bit" if firmware.is_24bit(image) else "16-bit"}
 
-    def _flash_worker(self, key: str, addr: int, image: bytes, name: str, cancel) -> None:
+    def _flash_worker(self, key: str, addr: int, image: bytes, name: str, cancel,
+                      rssi=None) -> None:
         from . import firmware
 
+        weak = rssi is not None and rssi < -90      # a weak link drops frames: settle between them
+        pace = 0.05 if weak else 0.0
         chunk = firmware.SM_FW_CHUNK_BIG if self._big(addr) else firmware.SM_FW_CHUNK
         # a Ganymede image goes as BEGIN24/CHUNK24 (27-byte chunks on a 31-byte link)
         payloads = list(firmware.frames(image, chunk))
@@ -2183,8 +2231,11 @@ class App:
             step = hubhost.BATCH_FRAMES if caps.get("batch") else 1
             if self._big(addr):
                 step = 32       # windows of up to 8 big frames, see _send_window
+            elif weak:
+                step = 1
             self.note(key, f"# firmware {name}: {len(image)} B, {total} frames -> {addr:04X}"
-                      + (f", {step} per command" if step > 1 else ""))
+                      + (f", {step} per command" if step > 1 else "")
+                      + (" (weak signal, paced)" if weak else ""))
             started = time.time()
             index = 0
             while index < len(payloads):
@@ -2211,8 +2262,9 @@ class App:
                     if cancel.is_set():
                         self.note(key, f"# cancelled at frame {index + 1}/{total}")
                     else:
-                        self.note(key, f"# gave up at frame {index + 1}/{total} "
-                                       f"(last hub answer: {self.last_answer})")
+                        self.note(key, f"# reached frame {index + 1}/{total} and stopped "
+                                       f"(last hub answer: {self.last_answer}) - the part "
+                                       f"already in the tag is kept for a resume")
                     return
                 before = index
                 index += len(group)
@@ -2222,10 +2274,13 @@ class App:
                     # BEGIN makes the tag erase its flash: give it room before
                     # the first chunk, else that frame just needs a retry
                     cancel.wait(settle)
-                elif index // 100 != before // 100:
+                elif weak:
+                    cancel.wait(pace)
+                if index // 100 != before // 100:
                     self.note(key, f"# frame {index}/{total}")
             ok = True
-            self.note(key, f"# {addr:04X} has the new firmware, it is resetting")
+            self.note(key, f"# {addr:04X} got every frame - it confirms when it reports "
+                           "the new version after the reset")
         except Exception as exc:  # noqa: BLE001 - never leave the bar stuck
             self.note(key, f"# flash error: {exc}")
             self._event("error", f"{addr:04X}", str(exc)[:120])
@@ -2235,7 +2290,8 @@ class App:
                 self.sending = False
                 self.send_to = None
                 self.progress = ""
-                self.status = ("firmware sent, the tag is flashing it" if ok
+                self.status = ("firmware delivered - the tag confirms when it reports "
+                               "the new version" if ok
                                else "firmware not sent - see the log")
                 more = any(j["addr"] == addr and j["state"] == "pending" for j in self.queue)
             if ok and not more:
@@ -2515,13 +2571,18 @@ class App:
                 if self.sending and self.send_to == addr:
                     targets.discard(addr)
             targets &= set(self.tags)
+            prefs_changed = False
             for addr in targets:
                 self.tags.pop(addr, None)
                 self.tag_seen.pop(addr, None)
                 self.tag_push.pop(addr, None)
                 self.tag_meta.pop(addr, None)
+                if self.prefs["tag_poll_delay_s"].pop(f"{addr:04X}", None) is not None:
+                    prefs_changed = True
             hexes = sorted(f"{addr:04X}" for addr in targets)
 
+        if prefs_changed:
+            self._save_setting(prefs_mod.SETTING_KEY, dict(self.prefs))
         if hexes and self.store is not None:
             self.store.forget_tags(hexes)
         if hexes and self.inkhost is not None:
@@ -2747,6 +2808,140 @@ class App:
             return {"ok": False, "error": self.status, "image": str(path)}
         return {"ok": True, "id": f"{addr:04X}", "alias": used_alias,
                 "note": used_note, "image": str(path)}
+
+    PAINT_MAX = 16 * 1024 * 1024
+    UPLOAD_MAX = PAINT_MAX
+    IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".tif", ".tiff")
+
+    @staticmethod
+    def _image_folder(where: str = "") -> Path:
+        base = Path(where).expanduser() if where else (
+            REPO_ROOT / "ShelfKit-Server" / "data" / "paint")
+        try:
+            return base.resolve()
+        except OSError:
+            return base
+
+    def list_images(self, where: str = "") -> dict:
+        """Image files in the server's picture folder, newest first (the Paint list)."""
+        folder = self._image_folder(where)
+        if not folder.is_dir():
+            if where:
+                return {"ok": False, "error": f"{where} is not a folder"}
+            return {"ok": True, "dir": str(folder), "files": []}
+        files = []
+        for path in folder.iterdir():
+            if not path.is_file() or path.suffix.lower() not in self.IMAGE_SUFFIXES:
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            files.append({"name": path.name, "path": str(path), "size": stat.st_size,
+                          "at": round(stat.st_mtime, 1)})
+        files.sort(key=lambda row: (row["at"], row["name"]), reverse=True)
+        return {"ok": True, "dir": str(folder), "files": files[:100]}
+
+    def upload_image(self, name: str, data: str, where: str = "") -> dict:
+        """Save a base64 image into the picture folder (the Paint dialog's Upload)."""
+        folder = self._image_folder(where)
+        if not folder.is_dir():
+            try:
+                if not where:
+                    folder.mkdir(parents=True, exist_ok=True)
+                else:
+                    raise OSError
+            except OSError:
+                return {"ok": False, "error": f"{where or 'the image folder'} is not a folder"}
+        safe = Path(name).name
+        if not safe or Path(safe).suffix.lower() not in self.IMAGE_SUFFIXES:
+            return {"ok": False, "error": f"{name or 'that file'} is not an image"}
+        try:
+            raw = base64.b64decode(data.encode("ascii"), validate=True)
+        except (ValueError, UnicodeEncodeError, base64.binascii.Error):
+            return {"ok": False, "error": "the file data is not base64"}
+        if not raw:
+            return {"ok": False, "error": "the file is empty"}
+        if len(raw) > self.UPLOAD_MAX:
+            return {"ok": False,
+                    "error": f"the image is {len(raw) // 1024} kB, the upload limit is "
+                             f"{self.UPLOAD_MAX // 1024 // 1024} MB"}
+        try:
+            path = folder / safe
+            path.write_bytes(raw)
+        except OSError as exc:
+            return {"ok": False, "error": f"couldn't save {safe}: {exc}"}
+        with self.lock:
+            self.status = f"uploaded {safe}"
+        return {"ok": True, "path": str(path)}
+
+    def delete_image(self, path: str) -> dict:
+        """Delete one image file from the picture folder; nothing else is deletable."""
+        candidate = Path(path).expanduser()
+        if candidate.suffix.lower() not in self.IMAGE_SUFFIXES:
+            return {"ok": False, "error": "only image files can be deleted here"}
+        if not candidate.is_file():
+            return {"ok": False, "missing": True, "error": "that file is not there anymore"}
+        try:
+            candidate.unlink()
+        except OSError as exc:
+            return {"ok": False, "error": f"cannot delete {candidate.name}: {exc}"}
+        with self.lock:
+            self.status = f"deleted {candidate.name}"
+        return {"ok": True}
+
+    def paint_image(self, addr: int, data: str = "", path: str | None = None) -> dict:
+        """Queue a painted or uploaded image for one tag (the Paint dialog).
+
+        The browser canvas exports a 152x296 PNG at the panel's own size, so it is
+        staged with fit=stretch and dither=threshold: what was painted is what is
+        shown. `path` selects an image already in the picture folder instead.
+        """
+        if addr not in self.tags:
+            return {"ok": False, "error": f"unknown tag {addr:04X}"}
+        if path:
+            candidate = Path(path).expanduser()
+            if candidate.suffix.lower() not in self.IMAGE_SUFFIXES:
+                return {"ok": False, "error": "that file is not an image"}
+            if not candidate.is_file():
+                return {"ok": False, "error": "that image file is not there anymore"}
+            result = self.enqueue("image", addr, f"painted {addr:04X}", path=str(candidate),
+                                  fit="stretch", dither="threshold")
+            if not result.get("ok"):
+                return result
+            return {"ok": True, "path": str(candidate), "queued": result["queued"],
+                    "addr": result["addr"], "label": result["label"]}
+        if not data or len(data) > (self.PAINT_MAX * 4) // 3 + 8:
+            return {"ok": False, "error": "the painted image is too large"}
+        try:
+            raw = base64.b64decode(data, validate=True)
+        except (ValueError, base64.binascii.Error):
+            return {"ok": False, "error": "the painted image is not valid base64"}
+        if len(raw) > self.PAINT_MAX or not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            return {"ok": False, "error": "the painted image is not a PNG"}
+
+        folder = self._image_folder()
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            name = f"paint-{addr:04X}-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}.png"
+            image_path = folder / name
+            image_path.write_bytes(raw)
+            cutoff = time.time() - 7 * 86400
+            for old in folder.iterdir():
+                try:
+                    if old.is_file() and old.stat().st_mtime < cutoff:
+                        old.unlink()
+                except OSError:
+                    pass
+        except OSError as exc:
+            return {"ok": False, "error": f"cannot save the painting: {exc}"}
+
+        result = self.enqueue("image", addr, f"painted {addr:04X}", path=str(image_path),
+                              fit="stretch", dither="threshold")
+        if not result.get("ok"):
+            return result
+        return {"ok": True, "path": str(image_path), "queued": result["queued"],
+                "addr": result["addr"], "label": result["label"]}
 
     def factory_reset(self, addr: int) -> dict:
         """Wipe a tag's flash and let it come back as a new tag (SM_OP_WIPE).
@@ -3449,6 +3644,8 @@ class App:
         with self.lock:
             if not self.hub_capabilities().get("wait"):
                 return
+            if self.prefs.get("tag_poll_delay_s", {}).get(f"{addr:04X}") is not None:
+                return
             if now - self._stagger_at.get(addr, 0.0) < self.STAGGER_EVERY_S:
                 return
             if any(j["addr"] == addr and j["state"] in ("pending", "running") for j in self.queue):
@@ -3473,6 +3670,107 @@ class App:
         pane.worker.write(f"W{addr:04x}{wait:02x}\n".encode("ascii"))
         self.note(self.hub_key(), f"# {addr:04X} checks in within {self.STAGGER_GAP_S:.0f} s of "
                                   f"another tag: its next interval is {wait * 10} s to spread them")
+
+    # ── tag poll cadence (hub delay hints) ─────────────────────────────────
+    # L<hh> is the hub-wide floor, in 10 s units, held in the hub's RAM until reset.
+    # W<addr><hh> is a one-shot hint for that tag's next poll reply: the server sends
+    # it after every poll for a tag with its own override, so the next reply carries it.
+    RE_DELAY_ANSWER = re.compile(r"^(OK (?:delay|wait)|ERR \w+)")
+    DELAY_WAIT_S = 1.0
+
+    def _send_delay(self, command: str, what: str, answer: str) -> bool:
+        key = self.hub_key()
+        pane = self.panes.get(key)
+        if pane is None or not pane.worker.is_open:
+            self.note(key, f"# poll cadence: {what} not sent, the hub port is not open")
+            return False
+        with self._poll_cmd_lock:
+            with self.lock:
+                start = pane.seq
+            if not pane.worker.write(command.encode("ascii")):
+                self.note(key, f"# poll cadence: {what} not sent, the hub port is not open")
+                return False
+            match = self._wait_line(key, self.RE_DELAY_ANSWER, start, self.DELAY_WAIT_S)
+        if match is None or match.group(1) != answer:
+            reply = match.group(1) if match else "no answer"
+            self.note(key, f"# poll cadence: the hub did not take {what} ({reply})")
+            return False
+        return True
+
+    def _hub_poll(self) -> dict:
+        with self.lock:
+            return {"delay_s": self.prefs["hub_poll_delay_s"],
+                    "tags": dict(self.prefs["tag_poll_delay_s"])}
+
+    def _send_tag_wait(self, addr: int, seconds: int) -> bool:
+        return self._send_delay(f"W{addr:04x}{seconds // prefs_mod.POLL_DELAY_STEP_S:02x}\n",
+                                f"the {seconds} s cadence for {addr:04X}", "OK wait")
+
+    def _arm_tag_poll_delay(self, addr: int) -> None:
+        """After a poll, put the tag's own override on the hub for its next reply."""
+        with self.lock:
+            seconds = self.prefs["tag_poll_delay_s"].get(f"{addr:04X}")
+        if seconds is None:
+            return
+        threading.Thread(target=self._send_tag_wait, args=(addr, seconds),
+                         name=f"poll-wait-{addr:04x}", daemon=True).start()
+
+    def _reapply_poll_delays(self) -> None:
+        """The hub's L/W state is RAM: after it boots, send the stored values again."""
+        with self.lock:
+            delay = self.prefs.get("hub_poll_delay_s", 0)
+            tags = dict(self.prefs.get("tag_poll_delay_s", {}))
+        pane = self.panes.get(self.hub_key())
+        if pane is None or not pane.worker.is_open:
+            return
+        if delay:
+            self._send_delay(f"L{delay // prefs_mod.POLL_DELAY_STEP_S:02x}\n",
+                             f"the stored {delay} s cadence", "OK delay")
+        for hex_id, seconds in sorted(tags.items()):
+            self._send_tag_wait(int(hex_id, 16), seconds)
+
+    def set_hub_poll_delay(self, delay_s) -> dict:
+        """The global cadence for all tags: store it, then ask the hub to use it."""
+        problem = prefs_mod.poll_delay_problem(delay_s)
+        if problem:
+            return {"ok": False, "error": problem}
+        seconds = prefs_mod._poll_delay_seconds(delay_s)
+        with self.lock:
+            self.prefs["hub_poll_delay_s"] = seconds
+            prefs = dict(self.prefs)
+        self._save_setting(prefs_mod.SETTING_KEY, prefs)
+        ok = self._send_delay(f"L{seconds // prefs_mod.POLL_DELAY_STEP_S:02x}\n",
+                              f"the {seconds} s cadence", "OK delay")
+        if ok:
+            detail = f"every {seconds} s" if seconds else "back to the normal rate"
+            self._event("poll", None, f"all tags: {detail}")
+        return {"ok": ok, "hub_poll": self._hub_poll()}
+
+    def set_tag_poll_delay(self, hex_id, delay_s) -> dict:
+        """One tag's cadence: 0 takes its override off, back to the global hint."""
+        problem = prefs_mod.tag_poll_delay_problem(hex_id, delay_s)
+        if problem:
+            return {"ok": False, "error": problem}
+        addr = int(str(hex_id).strip(), 16)
+        hex_code = f"{addr:04X}"
+        seconds = prefs_mod._poll_delay_seconds(delay_s)
+        with self.lock:
+            tags = dict(self.prefs["tag_poll_delay_s"])
+            if seconds:
+                tags[hex_code] = seconds
+            else:
+                tags.pop(hex_code, None)
+            self.prefs["tag_poll_delay_s"] = tags
+            prefs = dict(self.prefs)
+        self._save_setting(prefs_mod.SETTING_KEY, prefs)
+        ok = self._send_delay(
+            f"W{addr:04x}{seconds // prefs_mod.POLL_DELAY_STEP_S:02x}\n",
+            (f"the {seconds} s cadence" if seconds else "normal cadence") + f" for {hex_code}",
+            "OK wait")
+        if ok:
+            detail = f"every {seconds} s" if seconds else "back to the hub's cadence"
+            self._event("poll", hex_code, detail)
+        return {"ok": ok, "hub_poll": self._hub_poll()}
 
     def _send_batch(self, key: str, addr: int, frames: list[bytes], cancel,
                     window: float | None = None) -> bool:
@@ -4033,7 +4331,9 @@ class App:
             self._after_job()
             return
         with self.lock:
-            job["state"] = "done" if ok else "failed"
+            # A firmware "done" only means every frame was radio-acked by the hub; the
+            # tag proves it took the update by rebooting and reporting the new build.
+            job["state"] = "confirming" if (ok and kind == "firmware") else ("done" if ok else "failed")
             job["error"] = None if ok else error
             self.status = (f"{job['label']} delivered to {addr:04X}" if ok
                            else f"{job['label']} failed: {error}")

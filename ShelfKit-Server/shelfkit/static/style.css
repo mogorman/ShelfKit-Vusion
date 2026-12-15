@@ -957,6 +957,49 @@ tr.failed .state-word, tr.failed .detail { color: var(--red); font-weight: 500; 
 .dump-lines { font-size: var(--t-small); margin-bottom: 8px; overflow-wrap: anywhere; }
 .danger-zone > summary { color: var(--red); }
 
+/* Paint -------------------------------------------------------------------- */
+.paint {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.45);
+}
+.paint[open] { display: flex; flex-direction: column; }
+.paint::backdrop { background: rgba(0, 0, 0, 0.35); }
+.paint-head { display: flex; align-items: flex-start; gap: 12px; padding: 16px 18px 10px; }
+.paint-head > div { flex: 1 1 auto; min-width: 0; }
+.paint-head h2 { margin: 0 0 4px; font-size: var(--t-h1); }
+.paint-head .hint { margin: 0; }
+.paint-tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 10px 18px; border-top: 1px solid var(--rule-soft); border-bottom: 1px solid var(--rule-soft);
+}
+.paint-tools .grow { flex: 1 1 auto; }
+.swatch { border: 2px solid var(--rule); border-radius: 4px; padding: 4px 10px; font-size: var(--t-small); color: var(--ink); }
+.swatch.active { border-color: var(--ink); font-weight: 600; }
+#paint-color-black { background: #000; color: #fff; }
+#paint-color-white { background: #fff; color: #000; }
+#paint-color-red { background: #c4141c; color: #fff; }
+.paint-stage { display: flex; justify-content: center; padding: 14px 18px; overflow-y: auto; }
+#paint-canvas {
+  height: min(592px, calc(100vh - 300px));
+  width: auto;
+  border: 1px solid var(--rule);
+  background: #fff;
+  touch-action: none;
+  cursor: crosshair;
+}
+.paint-hint { margin: 0 18px 12px; }
+.paint-saved { border-top: 1px solid var(--rule-soft); padding: 10px 18px 14px; max-height: 170px; overflow-y: auto; }
+.paint-files { display: flex; flex-direction: column; gap: 5px; margin-top: 6px; }
+.paint-file { display: flex; align-items: center; gap: 8px; }
+.paint-file .paint-use { flex: 1 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.paint-file button { font-size: var(--t-small); }
+
 /* toasts ------------------------------------------------------------------- */
 .toasts {
   position: fixed;

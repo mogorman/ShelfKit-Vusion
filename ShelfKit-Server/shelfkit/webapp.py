@@ -20,6 +20,14 @@ long-lived poll connection per browser tab. The API is small and boring:
     GET  /api/power-runs?tag=0100   a tag's archived power measurements (+ where the current starts)
     GET  /api/power-runs?id=7       one archived measurement with its readings
     GET  /api/fw-history?tag=0100   which firmware a tag ran when: installs and every report
+    POST /api/paint            {"tag": "0100", "data": "<base64 PNG>"}
+                               queue a panel-size painted image for that tag
+    GET  /api/images           list the server's picture folder (Paint's saved images)
+    POST /api/image/upload     {"dir": "", "name": "photo.png", "data": "<base64>"}
+    POST /api/image/delete     {"path": "/abs/or/relative.png"}
+    POST /api/hub-poll         {"delay_s": 0}  all tags' poll cadence (0 = their normal
+                               rate, else 10..2550 in steps of 10), sent to the hub
+    POST /api/tags/0100/poll   {"delay_s": 0}  one tag's cadence (0 = follow the hub)
     POST /api/power-runs       {"tag": "0100", "reason": "battery"|"firmware"|"other", "note": ""}
                                archive the current measurement and start a new one
     POST /api/power-runs/delete    {"id": 7}
@@ -191,6 +199,10 @@ class Handler(BaseHTTPRequestHandler):
             from .app import REPO_ROOT
             return self._json({"flash": self.app.flash.info(full=True),
                                "files": flasher.hex_files(REPO_ROOT / "Release")})
+        if path == "/api/images":
+            folder = (query.get("dir") or [""])[0].strip()
+            result = self.app.list_images(folder)
+            return self._json(result, HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST)
         if path == "/api/voltage":
             import time as _time
             try:
@@ -371,6 +383,39 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.app.set_prefs(body)
                 status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
                 return self._json({**result, "state": self.app.state()}, status)
+            if parts == ["api", "hub-poll"]:
+                # {"delay_s": 0} all tags poll at their normal rate; 10..2550 in steps of 10
+                result = self.app.set_hub_poll_delay(body.get("delay_s"))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({**result, "state": self.app.state()}, status)
+            if len(parts) == 4 and parts[1] == "tags" and parts[3] == "poll":
+                # {"delay_s": 0} the tag follows the hub again; 10..2550 overrides it
+                result = self.app.set_tag_poll_delay(parts[2], body.get("delay_s"))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({**result, "state": self.app.state()}, status)
+            if parts == ["api", "paint"]:
+                # {"tag": "0100", "data": "<base64 PNG at panel size>"}
+                tag = str(body.get("tag") or "").strip().upper()
+                if not tag or len(tag) > 4 or any(c not in "0123456789ABCDEF" for c in tag):
+                    return self._error("tag is a hex id such as 0100")
+                result = self.app.paint_image(int(tag, 16), str(body.get("data") or ""),
+                                              str(body.get("path") or "") or None)
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({"result": result, "state": self.app.state()}, status)
+            if parts == ["api", "image", "upload"]:
+                result = self.app.upload_image(
+                    str(body.get("name") or ""), str(body.get("data") or ""),
+                    str(body.get("dir") or ""))
+                status = HTTPStatus.OK if result["ok"] else HTTPStatus.BAD_REQUEST
+                return self._json({"result": result, "state": self.app.state()}, status)
+            if parts == ["api", "image", "delete"]:
+                result = self.app.delete_image(str(body.get("path") or ""))
+                if not result["ok"]:
+                    status = (HTTPStatus.NOT_FOUND if result.get("missing")
+                              else HTTPStatus.BAD_REQUEST)
+                else:
+                    status = HTTPStatus.OK
+                return self._json({"result": result, "state": self.app.state()}, status)
             if parts == ["api", "power-runs"]:
                 # {"tag": "0100", "reason": "battery"|"firmware"|"other", "note": "..."}
                 tag = str(body.get("tag") or "").strip().upper()
@@ -509,7 +554,8 @@ class Handler(BaseHTTPRequestHandler):
                 from . import firmware
                 stamp = firmware.file_info(Path(path)) if path else None
                 label = (Path(path).name or "firmware") + (f" {stamp['text']}" if stamp else "")
-                result = self.app.enqueue("firmware", addr, label, path=path)
+                result = self.app.enqueue("firmware", addr, label, path=path,
+                                          build=stamp["build"] if stamp else None)
                 return self._json({"result": result, "state": self.app.state()})
             if len(parts) == 4 and parts[1] == "tags" and parts[3] == "assign":
                 try:

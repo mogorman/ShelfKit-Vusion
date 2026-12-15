@@ -39,12 +39,12 @@ const JOB_LABEL = {
   nfc: "NFC link", rail: "Power mode",
 };
 const JOB_STATE = {
-  pending: "Waiting for the tag", running: "Running", done: "Done", failed: "Failed",
-  cancelled: "Cancelled",
+  pending: "Waiting for the tag", running: "Running", confirming: "Delivered - tag to confirm",
+  done: "Done", failed: "Failed", cancelled: "Cancelled",
 };
 const JOB_MARK = {
-  pending: "s-waiting", running: "s-sending", done: "s-online", failed: "s-alert",
-  cancelled: "s-silent",
+  pending: "s-waiting", running: "s-sending", confirming: "s-waiting",
+  done: "s-online", failed: "s-alert", cancelled: "s-silent",
 };
 const $ = (id) => document.getElementById(id);
 
@@ -195,6 +195,9 @@ const ui = {
   hubCaps: $("hub-caps"),
   copyLogs: $("copy-logs"),
   displayWarning: $("display-warning"),
+  pollDelay: $("poll-delay"),
+  pollDelayApply: $("poll-delay-apply"),
+  pollDelayStatus: $("poll-delay-status"),
   displayEnabled: $("display-enabled"),
   displayTitle: $("display-title-input"),
   displayTimeout: $("display-timeout"),
@@ -230,7 +233,23 @@ const ui = {
   setRadioMove: $("set-radio-move"),
   setRadioNote: $("set-radio-note"),
   inspectorService: $("inspector-service"),
+  inspectorPaint: $("inspector-paint"),
+  inspectorPoll: $("inspector-poll"),
+  inspectorPollApply: $("inspector-poll-apply"),
+  inspectorPollStatus: $("inspector-poll-status"),
+  inspectorPollGlobal: $("inspector-poll-global"),
   inspectorNfc: $("inspector-nfc"),
+  paint: $("paint"),
+  paintTarget: $("paint-target"),
+  paintCanvas: $("paint-canvas"),
+  paintClose: $("paint-close"),
+  paintUndo: $("paint-undo"),
+  paintFill: $("paint-fill"),
+  paintClear: $("paint-clear"),
+  paintUpload: $("paint-upload"),
+  paintFile: $("paint-file"),
+  paintFiles: $("paint-files"),
+  paintDone: $("paint-done"),
   inspectorForm: $("inspector-form"),
   inspectorAliasInput: $("inspector-alias-input"),
   inspectorNotes: $("inspector-notes"),
@@ -403,6 +422,23 @@ async function postJSON(url, body) {
   return response.json();
 }
 
+// Like postJSON, but keeps the server's own error text on the thrown error.
+async function postResult(url, body) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {}),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = payload.result?.error || payload.error || `${response.status} ${response.statusText}`;
+    const err = new Error(error);
+    err.payload = payload;
+    throw err;
+  }
+  return payload;
+}
+
 function hex4(value) {
   return Number(value).toString(16).toUpperCase().padStart(4, "0");
 }
@@ -563,6 +599,7 @@ function tagRows() {
       batteryLoad: detail.vdd ? detail.vdd.load || null : null,
       fw: detail.fw || null,
       seen,
+      up: detail.up ?? null,
       count: detail.count ?? count,
       push: detail.push || null,
       pollS,                                        // seconds between idle check-ins
@@ -1377,10 +1414,11 @@ function renderTable(rows) {
 // ── fleet: the screen ──────────────────────────────────────────────────────
 function renderHeadline(all) {
   const hub = hubPane();
+  const hubIp = hub?.hub_ip ? ` · ${hub.hub_ip}` : "";
   const closed = hub && !hub.open;
   ui.fleetOpenHub.hidden = !closed;
   ui.fleetOpenHub.textContent = hub?.removed ? "Add hub"
-    : hub?.port ? `Open hub port ${hub.port}` : "Set up the hub port";
+    : hub?.port ? `Open hub port ${hub.port}${hubIp}` : "Set up the hub port";
 
   if (hub?.removed) {
     setText(ui.fleetHeadline, "No hub");
@@ -1401,7 +1439,7 @@ function renderHeadline(all) {
   if (!all.length) {
     setText(ui.fleetHeadline, "No tags heard yet");
     setClass(ui.fleetSubline, "subline");
-    setText(ui.fleetSubline, "The hub is listening.");
+    setText(ui.fleetSubline, `The hub is listening${hubIp}.`);
     return;
   }
   const quiet = all.filter((row) => row.quiet).length;
@@ -1424,7 +1462,7 @@ function renderHeadline(all) {
     setClass(ui.fleetSubline, "subline");
     setText(ui.fleetSubline, pending
       ? `${plural(pending, "command")} waiting for a tag to check in.`
-      : "Nothing needs you right now.");
+      : `Nothing needs you right now${hubIp}.`);
   }
 }
 
@@ -1511,6 +1549,10 @@ function openInspector(hex) {
     vhist.installs = [];
     vui.msg.textContent = "";
     refreshVoltage();
+    rhist.viewing = null;
+    rhist.since = null;
+    rui.msg.textContent = "";
+    refreshRssi();
   }
   ui.inspector.hidden = false;
   document.body.classList.add("inspecting");
@@ -1717,6 +1759,21 @@ function renderInspector() {
   ui.inspectorForm.dataset.saved = saved;
   paintGlass(ui.inspectorGlass, row, 4);
 
+  // the per-tag cadence: show the global value for context, and only touch the box when the
+  // committed override actually changed - a poll cycle must not wipe a value typed but not applied
+  const poll = state?.hub_poll || { delay_s: 0, tags: {} };
+  const override = poll.tags[row.hex];
+  const shown = override === undefined ? "" : String(override);
+  if (document.activeElement !== ui.inspectorPoll && ui.inspectorPoll.dataset.shown !== shown) {
+    ui.inspectorPoll.value = shown;
+    ui.inspectorPoll.dataset.shown = shown;
+  }
+  const globalS = Number(poll.delay_s || 0);
+  setText(ui.inspectorPollGlobal, override !== undefined
+    ? `Currently: every ${override} s (this tag's own setting)`
+    : (globalS ? `Currently: every ${globalS} s (following the hub)`
+               : "Currently: adaptive (the tag's normal rate)"));
+
   const newest = (state?.firmware || []).find(
     (file) => file.ok && file.build && isTagFirmware(file));
   const reported = row.fw ? `${row.fw.version}-${row.fw.build}` : null;
@@ -1724,6 +1781,7 @@ function renderInspector() {
   const facts = [
     ["Status", statusWord(row)],
     ["Heard", heardText(row)],
+    ["Uptime", row.up == null ? "—" : ageText(row.up)],
     ["Check-ins", String(row.count)],
     ["Battery", row.battery != null
       ? `${row.battery.toFixed(2)} V, ${row.batteryPct ?? 0}%`
@@ -2799,9 +2857,10 @@ function renderHub() {
 
   const caps = state?.hub_caps || {};
   const pane = hubPane();
-  setText(ui.hubBanner, caps.banner || (pane?.open
+  const hubIp = pane?.hub_ip ? ` · ${pane.hub_ip}` : "";
+  setText(ui.hubBanner, (caps.banner || (pane?.open
     ? "Waiting for the hub's start-up banner."
-    : "Open the hub port to talk to your tags."));
+    : "Open the hub port to talk to your tags.")) + hubIp);
 
   const word = (value) => (value === true ? "Yes" : value === false ? "No" : "Unknown");
   const facts = [
@@ -2829,6 +2888,8 @@ function renderHub() {
   }
   ui.displayStatsInterval.disabled = display.stats === false;
   if (active !== ui.displayRotate) ui.displayRotate.value = String(display.rotate ?? 90);
+  const hubPoll = state?.hub_poll || { delay_s: 0, tags: {} };
+  if (active !== ui.pollDelay) ui.pollDelay.value = hubPoll.delay_s ?? 0;
   const blind = caps.show === false;
   ui.displayWarning.hidden = !blind;
   setText(ui.displayWarning, blind
@@ -3879,6 +3940,42 @@ ui.setRadioMove.addEventListener("click", async () => {
     ui.setRadioMove.disabled = false;
   }
 });
+ui.pollDelayApply.addEventListener("click", async () => {
+  const seconds = ui.pollDelay.value === "" ? 0 : Number(ui.pollDelay.value);
+  ui.pollDelayApply.disabled = true;
+  try {
+    const payload = await postJSON("/api/hub-poll", { delay_s: seconds });
+    render(payload.state);
+    setText(ui.pollDelayStatus, "");
+    toast(seconds
+      ? `Every tag now checks in about every ${seconds} s`
+      : "Every tag is back on its normal rate");
+  } catch (err) {
+    setText(ui.pollDelayStatus, `Not applied: ${err.message}`);
+    toast(`Couldn't change the poll cadence: ${err.message}`, "bad");
+  } finally {
+    ui.pollDelayApply.disabled = false;
+  }
+});
+ui.inspectorPollApply.addEventListener("click", async () => {
+  if (!inspected) return;
+  const seconds = ui.inspectorPoll.value === "" ? 0 : Number(ui.inspectorPoll.value);
+  ui.inspectorPollApply.disabled = true;
+  try {
+    const payload = await postJSON(`/api/tags/${inspected}/poll`, { delay_s: seconds });
+    render(payload.state);
+    setText(ui.inspectorPollStatus, "");
+    toast(seconds
+      ? `${inspected} now checks in about every ${seconds} s`
+      : `${inspected} follows the hub's cadence again`);
+  } catch (err) {
+    setText(ui.inspectorPollStatus, `Not applied: ${err.message}`);
+    toast(`Couldn't change the poll cadence: ${err.message}`, "bad");
+  } finally {
+    ui.inspectorPollApply.disabled = false;
+  }
+});
+
 ui.inspectorNfc.addEventListener("click", () => {
   if (inspected) {
     queueCommand(inspected, "nfc", {},
@@ -3891,6 +3988,202 @@ ui.inspectorService.addEventListener("click", () => {
     queueCommand(inspected, "service", {}, `Service label queued for ${inspected}`, ui.inspectorService);
   }
 });
+
+// ── paint ──────────────────────────────────────────────────────────────────
+// A 152x296 canvas, 1:1 with the panel. Queue exports the PNG and posts it with
+// the tag id; the server stages it like any other image, so preview and push use
+// the same path as a service label.
+const PAINT_COLORS = [["paint-color-black", "#000"], ["paint-color-white", "#fff"],
+                      ["paint-color-red", "#c4141c"]];
+const PAINT_BRUSH = 5;
+const PAINT_UNDO_MAX = 20;
+let paintInk = "#000";
+let paintHistory = [];
+
+function paintCtx() {
+  const ctx = ui.paintCanvas.getContext("2d");
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = PAINT_BRUSH;
+  return ctx;
+}
+
+function paintReset() {
+  paintInk = "#000";
+  paintHistory = [];
+  const ctx = paintCtx();
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, ui.paintCanvas.width, ui.paintCanvas.height);
+  for (const [id, colour] of PAINT_COLORS) {
+    $(id).classList.toggle("active", colour === paintInk);
+  }
+}
+
+function paintPoint(event) {
+  const canvas = ui.paintCanvas;
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((event.clientX - rect.left) * canvas.width) / rect.width,
+    y: ((event.clientY - rect.top) * canvas.height) / rect.height,
+  };
+}
+
+function paintSnapshot() {
+  paintHistory.push(paintCtx().getImageData(0, 0, ui.paintCanvas.width, ui.paintCanvas.height));
+  if (paintHistory.length > PAINT_UNDO_MAX) paintHistory.shift();
+}
+
+function paintUndoStep() {
+  const snapshot = paintHistory.pop();
+  if (snapshot) paintCtx().putImageData(snapshot, 0, 0);
+}
+
+function paintPickColour(id, colour) {
+  paintInk = colour;
+  for (const [name, value] of PAINT_COLORS) {
+    $(name).classList.toggle("active", value === colour);
+  }
+}
+
+async function loadPaintFiles() {
+  try {
+    const data = await getJSON("/api/images");
+    renderPaintFiles(data.files || []);
+  } catch (err) {
+    setText(ui.paintFiles, `Couldn't list saved images: ${err.message}`);
+  }
+}
+
+function renderPaintFiles(files) {
+  ui.paintFiles.replaceChildren();
+  if (!files.length) {
+    ui.paintFiles.append(el("p", "hint", "No saved images yet."));
+    return;
+  }
+  for (const file of files) {
+    const row = el("div", "paint-file");
+    const use = el("button", "paint-use", file.name);
+    use.type = "button";
+    use.title = `Queue ${file.name} for this tag`;
+    use.addEventListener("click", async () => {
+      if (!inspected) return;
+      try {
+        const payload = await postResult("/api/paint", { tag: inspected, path: file.path });
+        render(payload.state);
+        ui.paint.close();
+        toast(`Image queued for ${payload.result.addr}`);
+      } catch (err) {
+        toast(`Couldn't queue ${file.name}: ${err.message}`, "bad");
+      }
+    });
+    const del = el("button", null, "Delete");
+    del.type = "button";
+    del.addEventListener("click", () => arm(del, "Sure?", async () => {
+      try {
+        const payload = await postResult("/api/image/delete", { path: file.path });
+        render(payload.state);
+        await loadPaintFiles();
+        toast(`Deleted ${file.name}`);
+      } catch (err) {
+        toast(`Couldn't delete ${file.name}: ${err.message}`, "bad");
+      }
+    }));
+    row.append(use, del);
+    ui.paintFiles.append(row);
+  }
+}
+
+async function uploadPaintFile(file) {
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("the file couldn't be read"));
+      reader.readAsDataURL(file);
+    });
+    const payload = await postResult("/api/image/upload",
+      { name: file.name, data: dataUrl });
+    render(payload.state);
+    await loadPaintFiles();
+    toast(`Uploaded ${file.name}`);
+  } catch (err) {
+    toast(`Couldn't upload ${file.name}: ${err.message}`, "bad");
+  }
+}
+
+ui.inspectorPaint.addEventListener("click", () => {
+  if (!inspected) return;
+  paintReset();
+  setText(ui.paintTarget, `Queued for ${inspected}`);
+  loadPaintFiles();
+  ui.paint.showModal();
+});
+ui.paintClose.addEventListener("click", () => ui.paint.close());
+ui.paintUndo.addEventListener("click", paintUndoStep);
+ui.paintClear.addEventListener("click", () => {
+  paintSnapshot();
+  paintReset();
+});
+ui.paintFill.addEventListener("click", () => {
+  paintSnapshot();
+  const ctx = paintCtx();
+  ctx.fillStyle = paintInk;
+  ctx.fillRect(0, 0, ui.paintCanvas.width, ui.paintCanvas.height);
+});
+for (const [id, colour] of PAINT_COLORS) {
+  $(id).addEventListener("click", () => paintPickColour(id, colour));
+}
+ui.paintUpload.addEventListener("click", () => ui.paintFile.click());
+ui.paintFile.addEventListener("change", () => {
+  const file = ui.paintFile.files?.[0];
+  ui.paintFile.value = "";
+  if (file) uploadPaintFile(file);
+});
+ui.paintDone.addEventListener("click", async () => {
+  if (!inspected) return;
+  ui.paintDone.disabled = true;
+  try {
+    const data = ui.paintCanvas.toDataURL("image/png").split(",")[1] || "";
+    const payload = await postResult("/api/paint", { tag: inspected, data });
+    render(payload.state);
+    ui.paint.close();
+    toast(`Painted image queued for ${payload.result.addr}`);
+  } catch (err) {
+    toast(`Couldn't queue the painting: ${err.message}`, "bad");
+  } finally {
+    ui.paintDone.disabled = false;
+  }
+});
+{
+  const canvas = ui.paintCanvas;
+  let last = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    canvas.setPointerCapture(event.pointerId);
+    paintSnapshot();
+    last = paintPoint(event);
+    const ctx = paintCtx();
+    ctx.strokeStyle = paintInk;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(last.x + 0.01, last.y);   // a tap leaves a dot via the round cap
+    ctx.stroke();
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!last) return;
+    const point = paintPoint(event);
+    const ctx = paintCtx();
+    ctx.strokeStyle = paintInk;
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(point.x, point.y);
+    ctx.stroke();
+    last = point;
+  });
+  const endStroke = () => { last = null; };
+  canvas.addEventListener("pointerup", endStroke);
+  canvas.addEventListener("pointercancel", endStroke);
+}
 ui.inspectorAssign.addEventListener("click", async () => {
   if (!inspected) return;
   const ok = await queueCommand(inspected, "assign", { id: ui.inspectorNewId.value.trim() },
@@ -4218,9 +4511,13 @@ async function deleteRun(run) {
   try {
     const result = await postJSON("/api/power-runs/delete", { id: run.id });
     if (vhist.viewing === run.id) setViewing(null);
+    if (rhist.viewing === run.id) setViewingRssi(null);
     vhist.runs = result.runs || [];
     vhist.since = result.current_since || 0;
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
     refreshVoltage();
+    refreshRssi();
   } catch (error) {
     vui.msg.textContent = `Not deleted: ${error.message}`;
   }
@@ -4250,7 +4547,13 @@ async function archiveMeasurement() {
     setViewing(null);
     vui.range.value = "run";
     vui.custom.hidden = true;
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
+    setViewingRssi(null);
+    rui.range.value = "run";
+    rui.custom.hidden = true;
     refreshVoltage();
+    refreshRssi();
   } catch (error) {
     vui.msg.textContent = `Not archived: ${error.message}`;
   } finally {
@@ -4312,4 +4615,240 @@ setInterval(() => {
     vhist.tag = inspected;
     refreshVoltage();
   }
+}, 30000);
+
+
+// ── signal strength history (inspector) ───────────────────────────────────────
+// The hub's rssi for each of the tag's polls: how well the shelf hears it.
+// Archives and measurement windows are shared with the battery section: one
+// measurement is a stretch of the tag's life, kept with both its readings.
+const rhist = { tag: null, seq: 0, since: null, viewing: null, runs: [] };
+const rui = {
+  range: $("rssi-range"), custom: $("rssi-custom"), from: $("rssi-from"),
+  to: $("rssi-to"), chart: $("rssi-chart"), stats: $("rssi-stats"),
+  viewingBox: $("rssi-viewing"), viewingText: $("rssi-viewing-text"), back: $("rssi-back"),
+  sinceText: $("rssi-since"), reason: $("rssi-reason"), note: $("rssi-note"),
+  archive: $("rssi-archive-btn"), msg: $("rssi-archive-msg"), runs: $("rssi-runs"),
+  runsBox: $("rssi-runs-box"), runsCount: $("rssi-runs-count"),
+};
+
+function rhistWindow() {
+  const now = Date.now() / 1000;
+  if (rui.range.value === "run") return [rhist.since || 0, now];
+  if (rui.range.value === "custom") {
+    const since = rui.from.value ? new Date(rui.from.value).getTime() / 1000 : now - 7 * 86400;
+    const until = rui.to.value ? new Date(rui.to.value).getTime() / 1000 : now;
+    return [since, until];
+  }
+  const days = Number(rui.range.value);
+  return [days ? now - days * 86400 : 0, now];
+}
+
+function drawRssi(data) {
+  const svg = rui.chart;
+  svg.replaceChildren();
+  const W = 360, H = 170, L = 34, R = 8, T = 8, B = 22;
+  const pts = data.points || [];
+  if (!pts.length) {
+    svg.append(svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle" },
+      "No readings in this period"));
+    return;
+  }
+  const t0 = pts[0][0];
+  const t1 = Math.max(pts[pts.length - 1][0], t0 + 1);
+  const lo = Math.min(-110, ...pts.map((p) => p[1])) - 2;
+  const hi = Math.max(-30, ...pts.map((p) => p[1])) + 2;
+  const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + ((hi - lo) * i) / 4;
+    svg.append(svgEl("line", { class: "grid-line", x1: L, x2: W - R, y1: y(v), y2: y(v) }));
+    svg.append(svgEl("text", { x: L - 4, y: y(v) + 3, "text-anchor": "end" }, Math.round(v)));
+  }
+  for (let i = 0; i <= 3; i++) {
+    const t = t0 + ((t1 - t0) * i) / 3;
+    const anchor = i === 0 ? "start" : i === 3 ? "end" : "middle";
+    svg.append(svgEl("text", { x: x(t), y: H - 7, "text-anchor": anchor }, fmtTime(t, t1 - t0)));
+  }
+  svg.append(svgEl("polyline", { class: "series",
+    points: pts.map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" ") }));
+  if (pts.length <= 150) {
+    for (const p of pts) svg.append(svgEl("circle", { class: "dots", cx: x(p[0]), cy: y(p[1]), r: 1.4 }));
+  }
+}
+
+function drawRssiStats(data) {
+  const s = data.stats;
+  rui.stats.replaceChildren();
+  if (!s) return;
+  const span = s.span_h >= 48 ? `${(s.span_h / 24).toFixed(1)} days` : `${s.span_h.toFixed(1)} h`;
+  const rows = [
+    ["Readings", `${data.count} over ${span}`],
+    ["From → to", `${s.first_dbm} dBm → ${s.last_dbm} dBm`],
+    ["Min / max", `${s.min_dbm} / ${s.max_dbm} dBm`],
+    ["Average", `${s.mean_dbm} dBm`],
+  ];
+  for (const [k, v] of rows) rui.stats.append(el("dt", null, k), el("dd", null, v));
+}
+
+function drawRunsRssi() {
+  rui.runs.replaceChildren();
+  rui.runsCount.textContent = rhist.runs.length ? `(${rhist.runs.length})` : "(none)";
+  rui.sinceText.textContent = rhist.since
+    ? `This measurement started ${fmtWhen(rhist.since)}, at the last archive.`
+    : "This measurement covers every reading so far (nothing archived yet).";
+  if (!rhist.runs.length) {
+    rui.runs.append(el("li", "empty", "None yet."));
+    return;
+  }
+  for (const run of rhist.runs) {
+    const s = run.rssi_stats || {};
+    const item = el("li");
+    const open = el("button", "run-open");
+    open.type = "button";
+    open.setAttribute("aria-pressed", String(rhist.viewing === run.id));
+    open.append(
+      el("span", null, `${POWER_REASON_TEXT[run.reason] || run.reason} · `
+        + `${fmtWhen(run.started_at)} → ${fmtWhen(run.ended_at)}`),
+      el("span", "run-sub", [
+        run.fw ? `fw ${run.fw}` : "fw not reported",
+        s.mean_dbm != null ? `avg ${s.mean_dbm} dBm` : null,
+        s.first_dbm != null ? `${s.first_dbm} → ${s.last_dbm} dBm` : null,
+        run.note || null,
+      ].filter(Boolean).join(" · ")),
+    );
+    open.addEventListener("click", () => showRunRssi(run.id));
+    const del = el("button", null, "Delete");
+    del.type = "button";
+    del.addEventListener("click", () => deleteRunRssi(run));
+    item.append(open, del);
+    rui.runs.append(item);
+  }
+}
+
+function setViewingRssi(run) {
+  rhist.viewing = run ? run.id : null;
+  rui.viewingBox.hidden = !run;
+  rui.range.disabled = Boolean(run);
+  if (run) {
+    rui.viewingText.textContent = `Archived: ${POWER_REASON_TEXT[run.reason] || run.reason}, `
+      + `${fmtWhen(run.started_at)} → ${fmtWhen(run.ended_at)}`
+      + (run.fw ? `, fw ${run.fw}` : "");
+  }
+}
+
+async function showRunRssi(id) {
+  const mine = ++rhist.seq;
+  try {
+    const response = await fetch(`/api/power-runs?id=${id}`);
+    const run = await response.json();
+    if (mine !== rhist.seq || run.error || run.hex_id !== inspected) return;
+    setViewingRssi(run);
+    drawRssi({ points: run.rssi_points || [] });
+    drawRssiStats({ count: (run.rssi_stats && run.rssi_stats.count) || 0, stats: run.rssi_stats });
+    drawRunsRssi();
+  } catch (error) {
+    rui.msg.textContent = `Could not load that measurement: ${error.message}`;
+  }
+}
+
+async function deleteRunRssi(run) {
+  if (!confirm(`Delete the archived measurement of ${fmtWhen(run.started_at)} → `
+      + `${fmtWhen(run.ended_at)}? Its readings stay in the history.`)) return;
+  try {
+    const result = await postJSON("/api/power-runs/delete", { id: run.id });
+    if (rhist.viewing === run.id) setViewingRssi(null);
+    if (vhist.viewing === run.id) setViewing(null);
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
+    vhist.runs = result.runs || [];
+    vhist.since = result.current_since || 0;
+    refreshRssi();
+    refreshVoltage();
+  } catch (error) {
+    rui.msg.textContent = `Not deleted: ${error.message}`;
+  }
+}
+
+async function archiveRssi() {
+  if (!inspected) return;
+  const reason = rui.reason.value;
+  if (!confirm(`Archive ${inspected}'s current measurement (${POWER_REASON_TEXT[reason]}) `
+      + "and start a new one from now?")) return;
+  rui.archive.disabled = true;
+  rui.msg.textContent = "";
+  try {
+    const response = await fetch("/api/power-runs", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tag: inspected, reason, note: rui.note.value }),
+    });
+    const result = await response.json();
+    if (!result.ok) {
+      rui.msg.textContent = `Not archived: ${result.error}`;
+      return;
+    }
+    rui.note.value = "";
+    rhist.runs = result.runs || [];
+    rhist.since = result.current_since || 0;
+    vhist.runs = result.runs || [];
+    vhist.since = result.current_since || 0;
+    rui.msg.textContent = "Archived. A new measurement starts now.";
+    setViewingRssi(null);
+    rui.range.value = "run";
+    rui.custom.hidden = true;
+    refreshRssi();
+    refreshVoltage();
+  } catch (error) {
+    rui.msg.textContent = `Not archived: ${error.message}`;
+  } finally {
+    rui.archive.disabled = false;
+  }
+}
+
+async function refreshRssi() {
+  if (!inspected || !$("rssi-box").open) return;
+  const mine = ++rhist.seq;
+  try {
+    const runsResponse = await fetch(`/api/power-runs?tag=${inspected}`);
+    const runs = await runsResponse.json();
+    if (mine !== rhist.seq || runs.error || runs.hex_id !== inspected) return;
+    rhist.runs = runs.runs || [];
+    rhist.since = runs.current_since || 0;
+    drawRunsRssi();
+    if (rhist.viewing != null) return;
+    const [since, until] = rhistWindow();
+    const response = await fetch(`/api/rssi?tag=${inspected}&since=${since}&until=${until}`);
+    const data = await response.json();
+    if (mine !== rhist.seq || data.error || data.hex_id !== inspected) return;
+    drawRssi(data);
+    drawRssiStats(data);
+  } catch (error) {
+    /* the next refresh tries again */
+  }
+}
+
+const rssiBox = $("rssi-box");
+rssiBox.open = stored("rssi.open", "0") === "1";
+rssiBox.addEventListener("toggle", () => {
+  store("rssi.open", rssiBox.open ? "1" : "0");
+  if (rssiBox.open) refreshRssi();
+});
+rui.runsBox.open = stored("rssi.runs.open", "0") === "1";
+rui.runsBox.addEventListener("toggle", () => {
+  store("rssi.runs.open", rui.runsBox.open ? "1" : "0");
+});
+rui.archive.addEventListener("click", archiveRssi);
+rui.back.addEventListener("click", () => {
+  setViewingRssi(null);
+  refreshRssi();
+});
+rui.range.addEventListener("change", () => {
+  rui.custom.hidden = rui.range.value !== "custom";
+  refreshRssi();
+});
+rui.from.addEventListener("change", refreshRssi);
+rui.to.addEventListener("change", refreshRssi);
+setInterval(() => {
+  if (inspected && !ui.inspector.hidden) refreshRssi();
 }, 30000);

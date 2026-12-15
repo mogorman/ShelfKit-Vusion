@@ -206,10 +206,14 @@ class Store:
             for column in added:
                 if column.split()[0] not in have:
                     self._db.execute(f"ALTER TABLE tags ADD COLUMN {column}")
-            if version <= 6:
-                columns = {row[1] for row in self._db.execute("PRAGMA table_info(voltage)")}
-                if columns and "fw" not in columns:
-                    self._db.execute("ALTER TABLE voltage ADD COLUMN fw TEXT")
+            # Older databases can predate any of these columns whatever their
+            # user_version says (a branch imported the newer schema first), so
+            # check the actual table rather than trusting the version alone.
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(voltage)")}
+            for name, decl in (("fw", "TEXT"), ("sag", "INTEGER"),
+                               ("temp", "INTEGER"), ("esag", "INTEGER")):
+                if columns and name not in columns:
+                    self._db.execute(f"ALTER TABLE voltage ADD COLUMN {name} {decl}")
             self._db.executescript(_SCHEMA)     # IF NOT EXISTS: adds voltage, power_runs, fw_reports
             if version <= 6:
                 self._backfill_fw()

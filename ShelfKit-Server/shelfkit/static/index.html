@@ -550,6 +550,20 @@
                 <p class="hint">Read from the banner the hub prints when it starts. Press Reset on the
                   Console tab if these say unknown.</p>
               </section>
+              <section class="hub-section" aria-labelledby="poll-title">
+                <h3 id="poll-title">Tag poll cadence</h3>
+                <label class="field-inline">Seconds between tag check-ins
+                  <input id="poll-delay" type="number" min="0" step="10" max="2550" value="0">
+                </label>
+                <div class="row">
+                  <button id="poll-delay-apply" type="button">Apply to all tags</button>
+                  <span id="poll-delay-status" class="hint"></span>
+                </div>
+                <p class="hint">0 leaves the tags on their normal (adaptive) rate. Anything else makes
+                  the hub ask every tag to wait that long between polls, and the hub remembers it only
+                  until it is reset - this server sends it back after a reset. A tag's own inspector
+                  can override the global value for that one tag.</p>
+              </section>
             </div>
 
             <div class="hub-tab" data-hubtab="console" hidden>
@@ -1039,6 +1053,8 @@
             <p id="inspector-radio-note" class="interval-note" hidden></p>
             <button id="inspector-service" type="button"
                     title="Draw a label with this tag's ID, alias and notes, then send it">Send service label</button>
+            <button id="inspector-paint" type="button"
+                    title="Paint an image at the panel's own size and queue it for this tag">Paint an image</button>
             <button id="inspector-nfc" type="button"
                     title="Make the tag's NFC chip open this tag's page: the address in Settings > Tag pages for phones, then /tag/ and its ID. Sent at its next check-in, then read back.">Write NFC link</button>
             <button id="inspector-diag" type="button"
@@ -1101,6 +1117,75 @@
           <ul id="vhist-runs" class="vhist-runs"></ul>
         </details>
         </div>
+      </details>
+
+      <details class="tool" id="rssi-box" data-section="signal">
+        <summary>Signal strength</summary>
+        <div class="vhist">
+        <div class="vhist-range">
+          <select id="rssi-range" aria-label="Period">
+            <option value="run" selected>This measurement</option>
+            <option value="1">Last 24 hours</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="0">All readings</option>
+            <option value="custom">Custom period</option>
+          </select>
+        </div>
+        <div id="rssi-custom" class="vhist-range" hidden>
+          <label>From <input id="rssi-from" type="datetime-local"></label>
+          <label>To <input id="rssi-to" type="datetime-local"></label>
+        </div>
+        <svg id="rssi-chart" class="vhist-chart" viewBox="0 0 360 170" role="img"
+             aria-label="Signal strength over time"></svg>
+        <p id="rssi-viewing" class="vhist-viewing" hidden>
+          <span id="rssi-viewing-text"></span>
+          <button id="rssi-back" type="button">Back to live</button>
+        </p>
+        <dl id="rssi-stats" class="facts"></dl>
+
+        <div class="vhist-archive" id="rssi-archive">
+          <p class="vhist-since" id="rssi-since"></p>
+          <div class="vhist-range">
+            <label>Why
+              <select id="rssi-reason">
+                <option value="battery">New battery</option>
+                <option value="firmware">New firmware</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label class="vhist-note">Note
+              <input id="rssi-note" type="text" maxlength="200" placeholder="optional">
+            </label>
+          </div>
+          <button id="rssi-archive-btn" type="button">Archive and start a new measurement</button>
+          <p id="rssi-archive-msg" class="vhist-msg" role="status"></p>
+        </div>
+
+        <details class="vhist-runs-box" id="rssi-runs-box">
+          <summary class="vhist-runs-title">Archived measurements
+            <span id="rssi-runs-count" class="vhist-runs-count"></span></summary>
+          <ul id="rssi-runs" class="vhist-runs"></ul>
+        </details>
+        <p class="hint">How strongly the hub hears this tag - a weak signal means lost
+          check-ins and slow pushes.</p>
+        </div>
+      </details>
+
+      <details class="tool" data-section="poll" open>
+        <summary>Check-in cadence</summary>
+        <p class="hint" id="inspector-poll-global"></p>
+        <div class="row">
+          <label class="field-inline">This tag, every
+            <input id="inspector-poll" type="number" min="0" step="10" max="2550" placeholder="hub">
+            s
+          </label>
+          <button id="inspector-poll-apply" type="button">Apply</button>
+          <span id="inspector-poll-status" class="hint"></span>
+        </div>
+        <p class="hint">How often this tag checks in. Empty or 0 follows the global cadence (set on
+          the Hub screen); a value here overrides it for this one tag.</p>
       </details>
 
       <details class="tool" data-section="details" open>
@@ -1180,6 +1265,40 @@
         on its heading.</p>
     </div>
   </aside>
+
+  <dialog id="paint" class="paint" aria-labelledby="paint-title">
+    <div class="paint-head">
+      <div>
+        <h2 id="paint-title">Paint</h2>
+        <p class="hint" id="paint-target"></p>
+      </div>
+      <button id="paint-close" class="quiet" type="button">Close</button>
+    </div>
+    <div class="paint-tools">
+      <button id="paint-color-black" class="swatch" type="button" title="Black">Black</button>
+      <button id="paint-color-white" class="swatch" type="button" title="White">White</button>
+      <button id="paint-color-red" class="swatch" type="button" title="Red">Red</button>
+      <button id="paint-undo" type="button">Undo</button>
+      <button id="paint-fill" type="button">Fill</button>
+      <button id="paint-clear" type="button">Clear</button>
+      <span class="grow"></span>
+      <button id="paint-upload" type="button"
+              title="Copy an image from this computer into the saved images list">Upload</button>
+      <button id="paint-done" class="primary" type="button">Queue painting</button>
+    </div>
+    <div class="paint-stage">
+      <canvas id="paint-canvas" width="152" height="296"
+              aria-label="Paint area, 152 by 296 pixels, panel size"></canvas>
+    </div>
+    <p class="hint paint-hint">1:1 with the panel: what you paint is what the tag shows. The
+      image waits in the queue until the tag's next check-in.</p>
+    <div class="paint-saved">
+      <span class="hint">Saved images</span>
+      <div id="paint-files" class="paint-files"></div>
+    </div>
+    <input id="paint-file" type="file"
+           accept=".png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff" hidden>
+  </dialog>
 
   <datalist id="port-options"></datalist>
 
