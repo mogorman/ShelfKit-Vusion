@@ -91,7 +91,7 @@ The tag debug port rides the exact same bridge. A second ESP32 wired to the tag'
 UART dials a *different* host port, and both run at once as independent bridges:
 
 - Flash a second copy of this project with `HOST_PORT 8767` and the tag's wiring
-  (its `BOOT` is PB3, active-low; `RESET` is its nRST — see `../Vusion/README.md`).
+  (its `BOOT` is PB3, active-low; `RESET` is its nRST — see `../jupiter/europa/README.md`).
 - On the host, set the tag port to `ws://0.0.0.0:8767` (Settings → tag port, or
   `tag=ws://0.0.0.0:8767` on the command line).
 - Same `HUB_TOKEN` on both ESP32s and `SHELFKIT_HUB_TOKEN` on the host.
@@ -120,7 +120,7 @@ over IP; these just let you fire them by hand while debugging.
 ## Bench-verify
 
 `BOOT_ACTIVE_LEVEL` / `RESET_ACTIVE_LEVEL` in `config.h` are the two values to
-confirm against your board (the flash recipe in `Vusion/README.md` is the
+confirm against your board (the flash recipe in `jupiter/europa/README.md` is the
 reference). If the hub won't enter the bootloader, or resets at the wrong
 moment, flip one of those levels — nothing else changes.
 
