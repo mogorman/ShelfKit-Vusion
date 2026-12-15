@@ -316,6 +316,9 @@ def main() -> int:
         history = get("/api/voltage?tag=0100&since=0")
         check("both readings are in the voltage history",
               history["count"] == 2 and [p[1] for p in history["points"]] == [3.0, 3.0], history)
+        signal = get("/api/rssi?tag=0100&since=0")
+        check("both polls are in the signal history",
+              signal["count"] == 2 and [p[1] for p in signal["points"]] == [-30, -30], signal)
         # the Diagnostics screen: one tag's own log, oldest first, and its script
         mine = get("/api/events?tag=0100&limit=50")
         check("a tag's own log holds only its events, oldest first",
@@ -342,6 +345,7 @@ def main() -> int:
         run = get(f"/api/power-runs?id={archived['id']}")
         check("the archive holds its readings and stats",
               len(run["points"]) == 2 and run["stats"]["count"] == 2
+              and len(run["rssi_points"]) == 2 and run["rssi_stats"]["count"] == 2
               and run["reason"] == "battery" and run["note"] == "CR2450 #2", run)
         try:
             post("/api/power-runs", {"tag": "0100", "reason": "battery"})

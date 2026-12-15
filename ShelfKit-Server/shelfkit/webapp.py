@@ -12,6 +12,7 @@ long-lived poll connection per browser tab. The API is small and boring:
                                is any serial port ("pane": "tag" still works)
     POST /api/flash/cancel     stop it (the chip may be left half-programmed)
     GET  /api/voltage?tag=0100&since=<unix>&until=<unix>   a tag's voltage readings and drain
+    GET  /api/rssi?tag=0100&since=<unix>&until=<unix>      a tag's signal-strength readings (hub rssi)
     GET  /api/events?tag=0100&limit=2000   one tag's own event log, oldest first
     GET  /api/diag/fleet?since=&until=&tags=0100,0101   every tag's drain, check-ins and pushes; firmware compared
     GET  /api/diag/band?since=&until=&exclude=0100   the fleet's normal voltage change (quartiles)
@@ -201,6 +202,17 @@ class Handler(BaseHTTPRequestHandler):
             if not tag or len(tag) > 4 or any(c not in "0123456789ABCDEF" for c in tag):
                 return self._error("tag is a hex id such as 0100")
             return self._json(self.app.voltage_history(tag, since, until))
+        if path == "/api/rssi":
+            import time as _time
+            try:
+                until = float((query.get("until") or [_time.time()])[0])
+                since = float((query.get("since") or [until - 86400.0 * 7])[0])
+            except ValueError:
+                return self._error("since and until are unix times")
+            tag = (query.get("tag") or [""])[0].strip().upper()
+            if not tag or len(tag) > 4 or any(c not in "0123456789ABCDEF" for c in tag):
+                return self._error("tag is a hex id such as 0100")
+            return self._json(self.app.rssi_history(tag, since, until))
         if path in ("/api/diag/fleet", "/api/diag/band"):
             import time as _time
             try:

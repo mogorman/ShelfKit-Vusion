@@ -640,6 +640,31 @@ class App:
         out["points"] = [[round(t, 1), round(v, 3)] for t, v in points]
         return out
 
+    def rssi_history(self, hex_id: str, since: float, until: float,
+                     max_points: int = 1200) -> dict:
+        """A tag's hub-side signal readings in [since, until] for the chart."""
+        hex_id = hex_id.upper()
+        points = self.store.rssi_between(hex_id, since, until) if self.store else []
+        out = {"hex_id": hex_id, "since": since, "until": until, "count": len(points),
+               "points": [], "stats": None}
+        if not points:
+            return out
+        n = len(points)
+        t0 = points[0][0]
+        rs = [dbm for _t, dbm in points]
+        out["stats"] = {
+            "first_at": points[0][0], "last_at": points[-1][0],
+            "first_dbm": rs[0], "last_dbm": rs[-1],
+            "min_dbm": min(rs), "max_dbm": max(rs),
+            "mean_dbm": round(sum(rs) / n, 1),
+            "span_h": round((points[-1][0] - t0) / 3600.0, 2),
+        }
+        if n > max_points:                     # thin out evenly, keep the newest reading
+            step = n / max_points
+            points = [points[int(i * step)] for i in range(max_points - 1)] + [points[-1]]
+        out["points"] = [[round(t, 1), dbm] for t, dbm in points]
+        return out
+
     # ── archived power measurements ──────────────────────────────────────────
     # A measurement is one stretch of a tag's voltage history under one battery and one
     # firmware. Archiving closes the current one - its readings, stats and the firmware the
@@ -702,12 +727,15 @@ class App:
         history = self.voltage_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         if not history["count"]:
             return {"ok": False, "error": "no readings since the last archive: nothing to keep"}
+        rssi = self.rssi_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         fw = self._fw_of(int(hex_id, 16), now)
-        fw_text = f"{fw['version']}-{fw['build']}" if fw else None
+        fw_text = f"{fw['version']}-{fw['build']:04x}" if fw else None
         note = (note or "").strip()[:200] or None
         stats = {**history["stats"], "count": history["count"]}
+        rssi_stats = {**rssi["stats"], "count": rssi["count"]} if rssi["stats"] else None
         run_id = self.store.add_power_run(hex_id, since or stats["first_at"], now,
-                                          reason, note, fw_text, stats, history["points"])
+                                          reason, note, fw_text, stats, history["points"],
+                                          rssi_stats, rssi["points"] or None)
         drain = stats.get("drain_mv_per_day")
         self._event("power", hex_id,
                     f"measurement archived ({self.POWER_REASONS[reason].lower()}"
@@ -843,6 +871,7 @@ class App:
         fw_event = None
         fw_store = None
         volt_store = None
+        rssi_store = None
         radio_store = None
         board_store = None
         tap = None
@@ -939,7 +968,9 @@ class App:
                 if rssi:
                     meta = self.tag_meta.setdefault(addr, {"alias": None, "notes": None,
                                                            "row": None, "col": None})
-                    meta["rssi"] = int(rssi.group(1))
+                    level = int(rssi.group(1))
+                    meta["rssi"] = level
+                    rssi_store = (f"{addr:04X}", level)
                 vdd = RE_POLL_VDD.search(text)
                 if vdd:
                     vraw = int(vdd.group(1), 16)
@@ -993,6 +1024,8 @@ class App:
             self.store.update_tag(radio_store[0], radio=radio_store[1], rail_off=radio_store[2])
         if board_store is not None and self.store is not None:
             self.store.update_tag(board_store[0], board=board_store[1])
+        if rssi_store is not None and self.store is not None:
+            self.store.add_rssi(*rssi_store)        # every poll, for the signal chart
         if volt_store is not None and self.store is not None:
             hex_id, vraw, at, load_fields = volt_store
             extra = {}
