@@ -1,8 +1,8 @@
 # LightGuide 8 debug flex
 
 Flex PCB that sits on the LightGuide 8 tag over its two guide holes and
-connects the nine arrowed test pads to a 1x9 2.54 mm header on a tail past the
-bottom edge.
+connects the nine arrowed test pads to an ESP32-S3 Super Mini soldered by its
+two side castellation rows on a tail past the bottom edge.
 
 ## Files
 
@@ -13,47 +13,80 @@ bottom edge.
 
 ## Geometry
 
-Coordinates are relative to the midpoint between the two guide holes
-(+X right, +Y down):
+Coordinates below are relative to the centre of the top guide hole,
+with +X right and +Y down the flex.
 
 | Item | Value |
 |---|---|
-| Outline | 24 x 28 mm rectangle, 0.1 mm flex |
-| Guide holes | 2x NPTH 1.5 mm at (0, -1.5) and (0, +1.5) |
-| Test pads | 1.0 mm ENIG copper, 2.0 mm pitch, 3x2 per side |
-| Left grid columns | x = -7.5, -5.5, -3.5 mm (outer to inner) |
-| Right grid columns | x = +3.5, +5.5, +7.5 mm (inner to outer) |
-| Grid rows | y = -1.0 mm (top), +1.0 mm (bottom) |
-| Tag bottom edge | y = +11 mm (10 mm below bottom pad row) |
-| Tail | y = +11 to +23 mm (12 mm past tag edge) |
-| Header | 1x9 SMD, 2.54 mm pitch, 1.5 x 3.0 mm pads, centered at (0, +20.5) |
-| Routing | single routed copper side (B.Cu), 0.25 mm traces, 0.2 mm clearance |
+| Outline | 24 x 44.5 mm rectangle, 0.1 mm flex |
+| Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
+| Test pads | 1.0 mm ENIG copper, 2.0 mm vertical pitch |
+| Left columns | x = -5.5, -3.5 mm (outer to inner) |
+| Right columns | x = +3.5, +5.5, +7.5 mm |
+| Pad rows | y = 0, +2.0, +4.0 mm |
+| Tag bottom edge | y = +14.0 mm (10 mm below bottom pad row) |
+| Flex tail end | y = +39.5 mm (25.5 mm past tag edge) |
+| ESP32 board | 18 x 23.5 mm, x = +/-9 mm, y = +15.0 to +38.5 mm, USB faces the tail end |
+| Castellation pads | 18x oval 1.6 x 2.1 mm on F.Cu, 2x9 at 2.54 mm pitch, x = +/-9 mm, first row y = +17.18 mm |
+| Routing | F.Cu + B.Cu, 0.25 mm tracks, 0.2 mm clearance, 0.6/0.3 mm vias |
 
-Guide holes, test pads and header are bottom-side features; silkscreen labels
-are on top. The unarrowed right-side pads are not populated.
+The guide-hole spacing is taken as 3.5 mm from the photo scale: with the 2 mm
+pad pitch and 10 mm bottom margin, the photo gives 3.5 mm centre-to-centre for
+the holes. If calipers say 3.0 mm, adjust this before ordering.
 
-## Pinout
+## Tag test pads
 
-Header pins left to right:
+Only the arrowed pads are placed. The left top-outer pad and the right
+middle-row pads are left unconnected.
 
-| Pin | Signal | Test pad (x, y) |
-|---|---|---|
-| 1 | RX | (-7.5, -1.0) |
-| 2 | DBG ENA | (-7.5, +1.0) |
-| 3 | TX | (-5.5, -1.0) |
-| 4 | RST | (-5.5, +1.0) |
-| 5 | +3V3 | (-3.5, -1.0) |
-| 6 | PB3 | (-3.5, +1.0) |
-| 7 | DATA | (+3.5, -1.0) |
-| 8 | CLK | (+5.5, +1.0) |
-| 9 | GND | (+7.5, +1.0) |
+| Signal | Test pad (x, y) |
+|---|---|
+| RX | (-3.5, 0) |
+| +3V3 | (+3.5, 0) |
+| TX | (-5.5, +2.0) |
+| RST | (-3.5, +2.0) |
+| DBG ENA | (-5.5, +4.0) |
+| PB3 | (-3.5, +4.0) |
+| DATA | (+3.5, +4.0) |
+| CLK | (+5.5, +4.0) |
+| GND | (+7.5, +4.0) |
+
+## ESP32-S3 Super Mini footprint
+
+All 18 side castellation pads are present to hold both edges of the module.
+No underside pads are included, and only the nine tag signals are wired.
+The module is viewed from above with its USB connector facing the tail end.
+
+| Side (top to bottom) | Castellation labels |
+|---|---|
+| Left row (x = -9) | GPIO8, GPIO9, GPIO10, GPIO11, GPIO12, GPIO13, 3V3, GND, 5V |
+| Right row (x = +9) | GPIO7, GPIO6, GPIO5, GPIO4, GPIO3, GPIO2, GPIO1, RX, TX |
+
+Connections used:
+
+| Tag signal | ESP32 pad |
+|---|---|
+| TX | GPIO8 |
+| DBG ENA | GPIO9 |
+| RX | GPIO10 |
+| RST | GPIO11 |
+| PB3 | GPIO12 |
+| +3V3 | 3V3 |
+| GND | GND |
+| CLK | GPIO7 |
+| DATA | GPIO6 |
+
+GPIO8-GPIO12 were chosen for clean routing; the ESP32-S3 UART can be remapped
+to these pins through the GPIO matrix. Change this table if firmware expects
+different pins.
 
 ## Fabrication notes
 
-- 2-layer polyimide flex, 0.1 mm total thickness; only B.Cu is used.
-- ENIG finish for the 1 mm contact pads; no paste on test pads.
-- Add a stiffener behind the 1x9 SMD header if the fab supports it.
-- Pin 1 is the leftmost header pad; `PIN1` and the signal names are on top silk.
+- 2-layer polyimide flex, 0.1 mm total thickness.
+- ENIG finish for the 1 mm test pads and the castellation pads.
+- Test pads and the two power routes are on the bottom (B.Cu); castellation
+  pads and the seven signal routes are on the top (F.Cu).
+- A stiffener behind the ESP32 footprint is recommended if the fab offers it.
 
 ## Checks
 
