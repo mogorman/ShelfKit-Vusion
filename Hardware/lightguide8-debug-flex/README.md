@@ -20,7 +20,7 @@ with +X right and +Y down the flex.
 |---|---|
 | Outline | Shaped: 15.6 mm across the test pads, flaring to 22.0 mm for the module; 41.6 mm tall, 0.1 mm flex |
 | Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
-| Test pads | 1.0 mm ENIG copper, 2.0 mm vertical pitch |
+| Test pads | 1.0 mm ENIG PTH, 0.4 mm drill, exposed both sides, 2.0 mm vertical pitch |
 | Left columns | x = -5.5, -3.5 mm (outer to inner) |
 | Right columns | x = +3.5, +5.5, +7.5 mm |
 | Pad rows | y = 0, +2.0, +4.0 mm |
@@ -28,7 +28,7 @@ with +X right and +Y down the flex.
 | Flex tail end | y = +39.2 mm (25.2 mm past tag edge) |
 | ESP32 board | 18 x 23.5 mm, x = +/-9 mm, y = +15.0 to +38.5 mm, USB faces the tail end |
 | Castellation pads | 18x oval 1.6 x 2.1 mm on F.Cu, 2x9 at 2.54 mm pitch, x = +/-9 mm, first row y = +17.18 mm |
-| Routing | F.Cu + B.Cu, 0.4 mm tracks, 0.2 mm clearance, 0.6/0.3 mm vias, 45 degree bends |
+| Routing | F.Cu + B.Cu, 0.4 mm tracks, 0.2 mm clearance, 0.55/0.3 mm untented vias, 45 degree bends |
 
 The guide-hole spacing is taken as 3.5 mm from the photo scale: with the 2 mm
 pad pitch and 10 mm bottom margin, the photo gives 3.5 mm centre-to-centre for
@@ -78,15 +78,17 @@ Connections used:
 
 GPIO8-GPIO12 were chosen for clean routing; the ESP32-S3 UART can be remapped
 to these pins through the GPIO matrix. Change this table if firmware expects
-different pins. The top test-pad vias sit in the gaps between the pads; signal
-routes run on F.Cu and the two power routes on B.Cu.
+different pins. The PTH test pads act as unshielded layer-change vias, so
+routes can use either side: signal routes start on F.Cu from the pads and the
+two power routes start on B.Cu from the pads.
 
 ## Fabrication notes
 
 - 2-layer polyimide flex, 0.1 mm total thickness.
 - ENIG finish for the 1 mm test pads and the castellation pads.
-- Test pads and the two power routes are on the bottom (B.Cu); castellation
-  pads and the seven signal routes are on the top (F.Cu).
+- Test pads are plated through holes open on both sides; solder mask tenting
+  is off for both the test pads and vias. Signal routes run on F.Cu and the two
+  power routes on B.Cu.
 - A stiffener behind the ESP32 footprint is recommended if the fab offers it.
 
 ## Checks
