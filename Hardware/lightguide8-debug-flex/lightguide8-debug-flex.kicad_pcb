@@ -930,8 +930,8 @@
 		(embedded_fonts no)
 	)
 	(gr_line
-		(start 1 16.2)
-		(end 5.2 12)
+		(start 1 14.2)
+		(end 3.2 12)
 		(stroke
 			(width 0.1)
 			(type default)
@@ -941,7 +941,7 @@
 	)
 	(gr_line
 		(start 1 43.7)
-		(end 1 16.2)
+		(end 1 14.2)
 		(stroke
 			(width 0.1)
 			(type default)
@@ -960,8 +960,8 @@
 		(uuid "e2a00aee-c8e1-4bbe-ba0d-2a9fb879f6bc")
 	)
 	(gr_line
-		(start 5.2 4.2)
-		(end 6.8 2.6)
+		(start 3.2 4.2)
+		(end 4.8 2.6)
 		(stroke
 			(width 0.1)
 			(type default)
@@ -970,8 +970,8 @@
 		(uuid "6a917b82-1ecf-4842-8afa-e6441c750265")
 	)
 	(gr_line
-		(start 5.2 12)
-		(end 5.2 4.2)
+		(start 3.2 12)
+		(end 3.2 4.2)
 		(stroke
 			(width 0.1)
 			(type default)
@@ -980,7 +980,7 @@
 		(uuid "c2d9f775-5526-48ba-94c8-ec83fcd4bc52")
 	)
 	(gr_line
-		(start 6.8 2.6)
+		(start 4.8 2.6)
 		(end 19.2 2.6)
 		(stroke
 			(width 0.1)
