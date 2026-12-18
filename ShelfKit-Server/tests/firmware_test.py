@@ -176,7 +176,8 @@ def test_europa(tmp: Path) -> None:
     check("no reset jump refused as before", msg and "not a reset jump" in msg, msg)
     big = europa_image(firmware.IMAGE_MAX + 1)
     msg = raises(firmware.check_image, write(tmp, "big.hex", to_hex({0: big})))
-    check("over IMAGE_MAX refused as before", msg and "OTA window allows 42992" in msg, msg)
+    check("over IMAGE_MAX refused as before",
+          msg and f"OTA window allows {firmware.IMAGE_MAX}" in msg, msg)
     msg = raises(firmware.check_image,
                  write(tmp, "high.hex", to_hex({0: image, 0x12000: b"\x00" * 16})))
     check("AX8052 data above 64 KB: same error as before",

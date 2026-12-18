@@ -30,7 +30,7 @@ static uint8_t __xdata rec[SHELFID_BYTES];
 static uint16_t __xdata id;
 static uint8_t __xdata flags;
 
-/* Sectors the OTA image window spans; above 0xA700 nothing is ever written. */
+/* Sectors the OTA image window spans; nothing is written past OTA_MAX_IMAGE. */
 #define WIPE_IMAGE_SECTORS  ((uint16_t)((OTA_MAX_IMAGE + OTA_SECTOR - 1) / OTA_SECTOR))
 
 /* The flash only belongs to this firmware once it holds an identity record.

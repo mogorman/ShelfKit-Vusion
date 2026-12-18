@@ -282,8 +282,9 @@ FW_END               [6]                          (1 B)
 - `crc16` = CRC-16/CCITT (poly 0x1021, init 0xFFFF) over the whole image.
 - The image must be the application's raw binary: **byte 0 must be `0x02`**
   (a reset jump — the bootloader moves bytes 0..2 into its jump vector), and
-  the image must be ≤ **0xA7F0** bytes (the window 0x3000..0xD7FE in the tag's
-  SPI flash, minus the bootloader's jump vector) (`firmware.py:138-154`,
+  the image must be ≤ **0xD000** bytes (the code-flash area below the
+  bootloader's 0xD000..0xDFFF jump-vector sector; the image is staged at 0x3000
+  in SPI flash but programmed to code flash from 0) (`firmware.py:138-154`,
   `shelfota.h:62`).
 - BEGIN makes the tag erase its image sectors: give it 0.6 s before the first
   chunk. END verifies the CRC, writes the magic, resets into the bootloader,
@@ -324,7 +325,7 @@ Source: `shelfota.h`, `shelfid.h`, `flashdump.py:80-117`.
 | `0x00000` | OTA header, 16 B: `SKFW`, version, flags, image length (u16 LE), image CRC-16 (u16 LE), CRC-16 of bytes 0..9, zeros. Magic written last, so a torn transfer leaves no magic |
 | `0x001000` | Identity record, 10 B: `SKID`, version, flags (bit 0 = assigned by server vs random), node id (u16 LE), CRC-16 of bytes 0..7. Failing CRC = absent → fresh random id |
 | `0x002000` | Reserved sector, kept free on purpose |
-| `0x003000` | OTA image (byte 0 = internal flash address 0), ≤ 0xA7F0 B |
+| `0x003000` | OTA image (byte 0 = internal flash address 0), ≤ 0xD000 B |
 
 Firmware images also carry a 10-byte version block found by its magic: `SKFW`
 + major, minor, patch, build (u16 LE) + a check byte making the ten bytes sum
@@ -423,7 +424,7 @@ Source: `flasher.py`, `ShelfKit-Firmware/tooling/axsem-flasher.py`,
 address (supporting record types 0x00 data, 0x01 end, 0x02/0x04 extended
 address, 0x03/0x05 extended segment), fill holes with **0xFF** (erased-flash
 value), verify each record's checksum, reject > 64 KB. The result is checked
-for the `0x02` first byte and the 0xA7F0 limit (§3.3).
+for the `0x02` first byte and the 0xD000 limit (§3.3).
 
 ## 6. Hub over IP (ESP32 bridge)
 

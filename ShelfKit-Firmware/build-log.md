@@ -74,3 +74,16 @@ Appended by `Tooling/build-all.py`. `dirty` = the build had uncommitted changes,
 | 2026-12-15 02:52 | 1.1.1 | 69 | dd4efdd dirty | jupiter/ganymede 2c458d37377a4632 (153903 B); platform/efr32xg22/bootloader a622615223255524 (3864 B) (version bump: patch) |
 | 2026-12-15 02:57 | 1.1.1 | 70 | dd4efdd dirty | jupiter/ganymede 3d52cc97cf37752f (153927 B); platform/efr32xg22/bootloader a622615223255524 (3864 B) |
 | 2026-12-15 17:14 | 1.1.1 | 71 | 6b85a01 dirty | telescopes/hubble 6efed37f7a0df0c8 (37979 B); probes/juno 4db039ba4c284d3e (29805 B); probes/voyager 308c8cbc6bd26fee (84992 B) |
+| 2026-12-17 16:27 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa ad5bf8ed7c2221b1 (118114 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-17 22:55 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 380436e59643f376 (118684 B) |
+| 2026-12-17 22:56 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 58f12a7d2bd668f8 (102188 B) |
+| 2026-12-17 22:56 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 380436e59643f376 (118684 B) |
+| 2026-12-17 22:58 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 58f12a7d2bd668f8 (102188 B) |
+| 2026-12-17 23:02 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 105e4c80a578cd9a (102258 B) |
+| 2026-12-18 01:38 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 105e4c80a578cd9a (102258 B) |
+| 2026-12-18 01:57 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 0c20f0d2f104c762 (118162 B) |
+| 2026-12-18 01:58 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 0c20f0d2f104c762 (118162 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-18 02:36 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 71efac77cb6d84cd (118402 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-18 02:49 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 71582e230a304807 (118402 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-18 02:58 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa ba6b5a4e6d7b5f09 (118400 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-18 09:14 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 90b622123881470c (118154 B); jupiter/io f35f3c4b0a72bd2d (36556 B); jupiter/io-probe d80b4a8f7bbaf463 (25052 B); saturn/zbs243 271c90fb5e99c141 (2562 B); probes/galileo f18a0fb9507147cc (74550 B); probes/juno 348e81619d3f9f9d (29130 B); probes/mariner 4b0b63b9b41289f4 (24062 B); telescopes/hubble 5b3e33691c26be9e (37120 B); platform/ax8052/bootloader 7d1317e408f005bc (24462 B) |

@@ -24,8 +24,9 @@ SM_OP_FW_CHUNK24 = 22     # [1..3] offset LE24, [4..] data
 SM_FW_HDR24 = 4
 SM_FW_CHUNK24 = 27        # SL_MAX_PAYLOAD - SM_FW_HDR24
 
-# shelfota.h: the image has to fit between 0x3000 and the bootloader's jump vector
-IMAGE_MAX = 0xA7F0        # 0x3000..0xD7FE, minus the two vector bytes
+# shelfota.h: the image is staged in the 128 KiB SPI at 0x3000 but programmed to
+# code flash from 0, so it is bounded by the jump-vector erase sector (0xD000..0xDFFF)
+IMAGE_MAX = 0xD000        # keep the image inside code sector 0xC000 (ends 0xCFFF)
 AX8052_FLASH_END = 0x10000
 
 # Ganymede (EFR32FG22, Cortex-M33): 16 KB bootloader at 0x0000, the application from
