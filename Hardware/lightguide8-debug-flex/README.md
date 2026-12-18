@@ -66,18 +66,18 @@ Connections used:
 
 | Tag signal | ESP32 pad |
 |---|---|
-| DBG ENA | GPIO8 |
-| PB3 | GPIO9 |
-| RST | GPIO10 |
-| TX | GPIO11 |
-| RX | GPIO12 |
+| TX | GPIO8 |
+| DBG ENA | GPIO9 |
+| PB3 | GPIO10 |
+| RST | GPIO11 |
+| RX | GPIO13 |
 | +3V3 | 3V3 |
 | GND | GND |
 | CLK | GPIO7 |
 | DATA | GPIO6 |
 
-GPIO8-GPIO12 were chosen for clean routing; the ESP32-S3 UART can be remapped
-to these pins through the GPIO matrix. Change this table if firmware expects
+GPIO8-GPIO11 and GPIO13 were chosen for clean routing; GPIO12 is unused and
+the ESP32-S3 UART can be remapped to these pins through the GPIO matrix. Change this table if firmware expects
 different pins. The PTH test pads act as unshielded layer-change vias, so
 routes can use either side: signal routes start on F.Cu from the pads and the
 two power routes start on B.Cu from the pads.
