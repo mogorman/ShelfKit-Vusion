@@ -18,7 +18,7 @@ with +X right and +Y down the flex.
 
 | Item | Value |
 |---|---|
-| Outline | Shaped: 15.6 mm across the test pads, flaring to 22.0 mm for the module; 41.6 mm tall, 0.1 mm flex |
+| Outline | Symmetric about the guide-hole axis: 17.6 mm top section, equal 45 degree shoulders to a 22.0 mm module tail; 41.6 mm tall, 0.1 mm flex |
 | Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
 | Test pads | 1.0 mm ENIG PTH, 0.4 mm drill, exposed both sides, 2.0 mm vertical pitch |
 | Left columns | x = -5.5, -3.5 mm (outer to inner) |
