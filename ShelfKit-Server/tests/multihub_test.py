@@ -24,6 +24,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from PIL import Image
+
 SERVER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVER))
 
@@ -343,6 +345,109 @@ def test_routing_rules() -> None:
     close(app)
 
 
+def test_board_from_hub(tmp: Path) -> None:
+    """A tag sends its board id only until a hub acknowledges it, then hourly. A hub that was
+    plugged in before the server started has swallowed it: the hub's radio still tells an
+    unknown tag's board, so Ganymede does not get a Europa image (which it would drop)."""
+    print("the board of a tag that has not reported it")
+    app, a, b = two_hubs()
+    new, old, g1 = 0xB0CD, 0x0204, 0x0205
+    b.say(f"POLL src={new:04x} seq=01 rssi=-80 up=840s att=1 hubrssi=-70 vdd=0317")
+    a.say(f"POLL src={old:04x} seq=01 rssi=-50 up=840s att=1 hubrssi=-50 vdd=0300")
+    wait_for(lambda: {new, old} <= set(app.tag_hub))
+    check("heard by Juno: Ganymede's panel", app._display_of(new) == "vusion-7.4-bwry",
+          app._display_of(new))
+    check("... its service label too", app._service_label_args(new)["board_id"] == 0x13)
+    check("... and the apps' canvas", app.ink_tag_info(f"{new:04X}")["display"] == "vusion-7.4-bwry")
+    check("... and the page", app.state()["tag_info"][str(new)]["board"] == 0x13)
+    info = app.state()["tag_info"][str(new)]
+    check("... with its wide panel, marked as assumed",
+          info["panel"] == [800, 480] and info["board_assumed"] is True, info)
+    check("heard by Galileo: Europa", app._display_of(old) == "vusion-2.6-bwr"
+          and app._board_of(old) == 0x11 and app._panel_of(old) == [152, 296])
+    check("never heard: not known", app._board_of(0x0999) is None)
+    app.pane_caps["a"] = {**app.pane_caps["a"], "board": 0xA3, "radio_name": "CC2500"}
+    app.tags[g1] = 1
+    app.tag_hub[g1] = "a"
+    check("heard by Voyager: Io, 400 x 300", app._board_of(g1) == 0x12
+          and app._panel_of(g1) == [400, 300])
+    picture = tmp / "picture.png"
+    Image.new("RGB", (400, 300), "white").save(picture)
+    refused = app.enqueue("image", g1, "picture", path=str(picture))
+    check("an image for Io is refused, not sent as a Europa one",
+          not refused.get("ok") and not jobs(app, g1, "pending"), refused)
+    b.say(f"POLL src={new:04x} seq=02 rssi=-80 up=900s att=1 hubrssi=-70 vdd=0317 board=24")
+    wait_for(lambda: (app.tag_meta.get(new) or {}).get("board") == 0x24)
+    check("what the tag reports wins", app._board_of(new) == 0x24
+          and app.state()["tag_info"][str(new)]["board_assumed"] is False)
+    close(app)
+
+
+def test_picture_not_shown(tmp: Path) -> None:
+    """The hub says "sent" once the tag has the frames. Whether the picture got on the glass is
+    only in the tag's next report (img=<result>/<0.1 s>)."""
+    print("a picture the tag did not show")
+    store = Store(tmp / "shown.db")
+    app, a, b = two_hubs(store)
+    seq = [0x10]
+
+    def report(hub, addr, img, fw="1.1.1-72", board="13", up=900):
+        seq[0] += 1
+        hub.say(f"POLL src={addr:04x} seq={seq[0]:02x} rssi=-60 up={up}s att=1 hubrssi=-60 vdd=0317 "
+                f"fw={fw} avg=20uA life=900d{img} board={board}")
+        before = app.tags.get(addr, 0)
+        wait_for(lambda: app.tags.get(addr, 0) > before, 1.0)
+        time.sleep(0.05)
+        return (app.state()["tag_info"][str(addr)]["push"] or {})
+
+    def failures(addr):
+        return [e[4] for e in store.events_for(f"{addr:04X}", 100) if e[3] == "fail"]
+
+    report(b, GANYMEDE, " img=3/0")
+    app.tag_push[GANYMEDE] = ("shelf.png", time.time(), None)
+    push = app.state()["tag_info"][str(GANYMEDE)]["push"]
+    check("an older report says nothing about a new push", push["error"] is None and push["shown"] is False, push)
+    push = report(b, GANYMEDE, " img=3/0")
+    check("refused for its size", "another screen size" in (push["error"] or ""), push)
+    check("it is in the tag's log", len(failures(GANYMEDE)) == 1 and "shelf.png" in failures(GANYMEDE)[0],
+          failures(GANYMEDE))
+    report(b, GANYMEDE, " img=3/0", up=4500)
+    check("the hourly repeat is not logged again", len(failures(GANYMEDE)) == 1, failures(GANYMEDE))
+    push = report(b, GANYMEDE, " img=4/0")
+    check("broken off on the way", "arrive" in (push["error"] or ""), push)
+    push = report(b, GANYMEDE, " img=2/0")
+    check("a refresh that did not finish", "refresh" in (push["error"] or ""), push)
+    push = report(b, GANYMEDE, " img=1/200")
+    check("shown after all", push["error"] is None and push["shown"] is True, push)
+    push = report(b, GANYMEDE, "")
+    check("a report after a restart of the tag leaves it at that", push["shown"] is True, push)
+    push = report(b, GANYMEDE, " img=0/0", fw="1.1.1-70")
+    check("older Ganymede firmware drops it without a reason", "firmware" in (push["error"] or ""), push)
+    app.tag_push[EUROPA] = ("x.png", time.time() - 1, None)
+    push = report(a, EUROPA, " img=0/30", fw="1.1.0-67", board="11")
+    check("Europa before -68 could not read its panel: not a failure", push["error"] is None, push)
+    push = report(a, EUROPA, " img=0/30", fw="1.1.1-71", board="11")
+    check("Europa's panel that did not react is one", "react" in (push["error"] or ""), push)
+    close(app)
+    store.close()
+
+
+def test_report_is_no_tap() -> None:
+    """Juno does not print the flag that tells a tap from an hourly report (pf=). Ganymede
+    reports in full every hour and after each refresh: no app may take that for a tap."""
+    print("a full report is not an NFC tap")
+    app, a, b = two_hubs()
+    line = ("POLL src={0:04x} seq={1:02x} rssi=-60 up={2}s att=1 hubrssi=-60 vdd=0317 "
+            "fw=1.1.1-70 avg=20uA life=900d img=1/200 board=13")
+    b.say(line.format(GANYMEDE, 1, 900))
+    wait_for(lambda: app.tags.get(GANYMEDE))
+    check("Ganymede's report is no tap", GANYMEDE not in app._tap_at, app._tap_at)
+    a.say("POLL src=0100 seq=01 rssi=-50 up=900s att=1 hubrssi=-50 vdd=0300 fw=1.1.0-49 avg=20uA life=900d img=1/150")
+    wait_for(lambda: app.tags.get(EUROPA))
+    check("a report of firmware before the flag still is", EUROPA in app._tap_at)
+    close(app)
+
+
 def test_single_hub() -> None:
     print("one hub and a tag's debug port, as before")
     PORTS.clear()
@@ -609,7 +714,9 @@ def main() -> int:
             mock.patch.object(app_mod, "available_ports", lambda: []), \
             tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         tmp = Path(folder)
-        for test in (lambda: test_two_hubs(tmp), test_routing_rules, test_single_hub,
+        for test in (lambda: test_two_hubs(tmp), test_routing_rules,
+                     lambda: test_board_from_hub(tmp), lambda: test_picture_not_shown(tmp),
+                     test_report_is_no_tap, test_single_hub,
                      lambda: test_add_hubs(tmp), lambda: test_promote(tmp),
                      lambda: test_restart_reopens_open_panes(tmp)):
             test()

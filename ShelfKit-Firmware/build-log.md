@@ -75,6 +75,7 @@ Appended by `Tooling/build-all.py`. `dirty` = the build had uncommitted changes,
 | 2026-12-15 02:57 | 1.1.1 | 70 | dd4efdd dirty | jupiter/ganymede 3d52cc97cf37752f (153927 B); platform/efr32xg22/bootloader a622615223255524 (3864 B) |
 | 2026-12-15 17:14 | 1.1.1 | 71 | 6b85a01 dirty | telescopes/hubble 6efed37f7a0df0c8 (37979 B); probes/juno 4db039ba4c284d3e (29805 B); probes/voyager 308c8cbc6bd26fee (84992 B) |
 | 2026-12-17 16:27 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa ad5bf8ed7c2221b1 (118114 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
+| 2026-12-17 20:54 | 1.1.1 | 72 | f377da0 dirty | jupiter/ganymede 8cad7f5e8b39f09b (154377 B); platform/efr32xg22/bootloader a622615223255524 (3864 B) |
 | 2026-12-17 22:55 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 380436e59643f376 (118684 B) |
 | 2026-12-17 22:56 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 58f12a7d2bd668f8 (102188 B) |
 | 2026-12-17 22:56 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 380436e59643f376 (118684 B) |

@@ -23,6 +23,7 @@ let prefs = {
 // Tag sizes on the shelf wall as a fraction of one panel pixel per screen pixel. The same
 // names are validated by the server (WALL_SIZES in shelfkit/prefs.py).
 const SIZES = { large: 1.5, full: 1, medium: 0.75, half: 0.5, small: 0.33 };
+const PANEL_DEFAULT = [152, 296];        // Europa, for a tag whose board is not known
 const THEME_KEY = "shelfkit-theme";
 
 const STATUS_LABEL = {
@@ -574,9 +575,11 @@ function tagRows() {
     const volts = detail.vdd ? detail.vdd.volts : null;
     const low = volts !== null && volts < prefs.low_battery_v;
     const last = mine[mine.length - 1];
-    const failed = last && last.state === "failed" ? last : null;
+    // a command that failed, or a picture that was sent but is not on the glass (the tag says so)
+    const notShown = detail.push?.error || null;
+    const failed = last && last.state === "failed" ? last : notShown ? { error: notShown } : null;
     let reason = null;
-    if (failed) reason = `${JOB_LABEL[failed.kind] || failed.kind} failed`;
+    if (failed) reason = failed.kind ? `${JOB_LABEL[failed.kind] || failed.kind} failed` : "Picture not shown";
     else if (low) reason = "Battery low";
 
     return {
@@ -610,7 +613,9 @@ function tagRows() {
       railSupported: !!detail.rail_supported,       // its firmware takes the command
       radio: detail.radio ?? null,                  // radio profile it stores (from its poll)
       radioFallback: !!detail.radio_fallback,       // on profile 0 for now: lost the hub
-      board: detail.board ?? null,                  // board id it reports (shelfboard.h)
+      board: detail.board ?? null,                  // its board id (shelfboard.h)
+      boardAssumed: !!detail.board_assumed,         // not reported yet: told from its hub's radio
+      panel: detail.panel || PANEL_DEFAULT,         // [width, height] of its screen in pixels
       boardName: detail.board_name || null,         // its fleet name, e.g. Europa
       hub: detail.hub || null,                      // pane of the hub that last heard it
       radioPending: detail.radio_pending ?? null,
@@ -692,11 +697,24 @@ function heardText(row) {
   return row.seen === null ? "Never heard" : `${ageText(row.seen)} ago`;
 }
 
+/** Give a .glass its tag's screen shape; `box` (.slot, .tag-case, ...) gets the size, and the
+ * class "wide" for a screen that lies on its side. style.css turns these into pixels. */
+function sizeGlass(box, row) {
+  const [w, h] = row?.panel || PANEL_DEFAULT;
+  box.classList.toggle("wide", w > h);
+  if (box.dataset.panel === `${w}x${h}`) return;
+  box.dataset.panel = `${w}x${h}`;
+  box.style.setProperty("--panel-w", w);
+  box.style.setProperty("--panel-h", h);
+}
+
 /** Fill a .glass element with the tag's frame, or its ID on blank paper. */
 function paintGlass(glass, row, idScale) {
   const thumb = row?.push?.thumb || "";
-  if (glass.dataset.thumb !== thumb || !glass.firstChild) {
-    glass.dataset.thumb = thumb;
+  // without a frame the ID and the name are what is drawn, so they decide
+  const shown = thumb || `${row?.hex}|${row?.push?.name || ""}`;
+  if (glass.dataset.shown !== shown || !glass.firstChild) {
+    glass.dataset.shown = shown;
     glass.replaceChildren();
     if (thumb) {
       const img = el("img");
@@ -844,6 +862,7 @@ function updateSlot(node, row) {
   const parts = node._parts;
   setClass(node, [
     "slot",
+    row.panel[0] > row.panel[1] ? "wide" : "",
     row.status === "silent" ? "silent" : "",
     picked.has(row.hex) ? "picked" : "",
     inspected === row.hex ? "open" : "",
@@ -851,6 +870,7 @@ function updateSlot(node, row) {
   ].filter(Boolean).join(" "));
   parts.open.setAttribute("aria-pressed", String(picked.has(row.hex)));
   setPixelText(parts.id, row.hex, captionIdScale());
+  sizeGlass(node, row);
   paintGlass(parts.glass, row, glassIdScale());
 
   const thumb = row.push?.thumb || "";
@@ -1404,7 +1424,7 @@ function updateFleetRow(tr, row) {
   paintBattery(parts.battery, row);
 
   const thumbUrl = row.push?.thumb || "";
-  const signature = `${thumbUrl}|${row.push?.name || ""}`;
+  const signature = `${thumbUrl}|${row.push?.name || ""}|${row.panel}`;
   if (parts.thumb.dataset.sig !== signature) {
     parts.thumb.dataset.sig = signature;
     parts.thumb.replaceChildren();
@@ -1419,6 +1439,7 @@ function updateFleetRow(tr, row) {
     const name = el("span", "thumb-name", row.push ? row.push.name : "Nothing pushed yet");
     if (!row.push) name.classList.add("dim");
     parts.thumb.append(name);
+    sizeGlass(parts.thumb, row);
   }
   setText(parts.shelf, row.row === null ? "Not set" : `${row.row}, slot ${row.col ?? "not set"}`);
 }
@@ -1476,8 +1497,10 @@ function renderHeadline(all) {
 
   const alerts = all.filter((row) => row.alert);
   const low = alerts.filter((row) => row.low).length;
-  const failed = alerts.filter((row) => row.failed).length;
+  const failed = alerts.filter((row) => row.failed?.kind).length;
+  const unseen = alerts.filter((row) => row.failed && !row.failed.kind).length;
   const notes = [];
+  if (unseen) notes.push(`${plural(unseen, "picture")} not shown`);
   if (failed) notes.push(`${plural(failed, "command")} failed`);
   if (low) notes.push(`${plural(low, "battery").replace("batterys", "batteries")} low`);
   const pending = (state.queue || []).filter((job) => job.state === "pending").length;
@@ -1783,6 +1806,7 @@ function renderInspector() {
   const saved = [row.alias, row.notes, row.row, row.col].join("|");
   if (ui.inspectorForm.dataset.saved !== saved && !formDirty) loadForm(row);
   ui.inspectorForm.dataset.saved = saved;
+  sizeGlass(ui.inspectorGlass.closest(".inspector-top"), row);
   paintGlass(ui.inspectorGlass, row, 4);
 
   // the per-tag cadence: show the global value for context, and only touch the box when the
@@ -1826,7 +1850,9 @@ function renderInspector() {
       : "Not reported (tag firmware 1.1.0-63, hourly)"],
     ["Board", row.board != null
       ? `${row.boardName} (0x${row.board.toString(16).padStart(2, "0")})`
-      : "Not reported (firmware before 1.1.0-69, taken as Europa for updates)"],
+        + (row.boardAssumed ? ", from its hub's radio (the tag has not reported it)" : "")
+      : "Not known yet (taken as Europa)"],
+    ["Screen", `${row.panel[0]} × ${row.panel[1]}`],
     ["Last heard by", hubText(row.hub)],
     ["Firmware", row.fw
       ? `${row.fw.version}-${row.fw.build}${outdated ? `, Release/ has ${newest.build}` : newest ? ", up to date" : ""}`
@@ -1835,6 +1861,9 @@ function renderInspector() {
     ["Reported", row.fw ? `${ageText(row.fw.age)} ago` : "Never"],
     ["Last push", row.push ? `${ageText(row.push.age)} ago` : "None"],
     ["Image", row.push ? row.push.name : "None"],
+    ["On the screen", !row.push ? "Nothing sent" : row.push.error ? row.push.error
+      : row.push.shown ? "Yes, confirmed by the tag" : "Not confirmed yet (in the tag's next full report)",
+    !!row.push?.error],
     ["NFC link", row.nfcPending ? "Queued for its next check-in"
       : row.nfcUrl || "Not written from here"],
   ];
@@ -3477,7 +3506,7 @@ function applyPrefs(next) {
   fleetView = prefs.fleet_view;
   wallSize = prefs.wall_size;
   // blank tags letter their ID at a size that depends on the tag size
-  for (const glass of ui.fleetWall.querySelectorAll(".glass")) delete glass.dataset.thumb;
+  for (const glass of ui.fleetWall.querySelectorAll(".glass")) delete glass.dataset.shown;
   if (!settingsDirty) loadSettingsForm();
 }
 
@@ -3721,7 +3750,7 @@ ui.wallSize.addEventListener("click", (event) => {
   wallSize = button.dataset.size;
   savePref({ wall_size: wallSize });
   // blank tags letter their ID at a size that depends on this
-  for (const glass of ui.fleetWall.querySelectorAll(".glass")) delete glass.dataset.thumb;
+  for (const glass of ui.fleetWall.querySelectorAll(".glass")) delete glass.dataset.shown;
   draw();
 });
 

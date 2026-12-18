@@ -80,6 +80,10 @@ HUB_NAME_RADIO = {"cc2531": "cc2531", "cc2510": "cc2500", "cc2500": "cc2500"}
 # ... and the one a tag board talks to (shelfboard.h: 0x2x are the Saturn ZBS243 labels)
 TAG_BOARD_RADIO = {0x11: "axsem", 0x12: "cc2500", 0x13: "cc2531",
                    **{board: "cc2531" for board in range(0x20, 0x27)}}
+# ... and the other way round: the board a tag must be when it has not reported one, by the
+# radio of the hub that hears it. One tag model per radio so far. A tag reports its board only
+# until a hub acknowledges it (then hourly), so a hub that ran before the server swallows it.
+HUB_RADIO_TAG_BOARD = {"axsem": 0x11, "cc2500": 0x12, "cc2531": 0x13}
 # A tag two hubs hear at once stays with the hub that had it: a poll of the same check-in
 # through another hub within this long does not move it.
 HUB_STICKY_S = 2.0
@@ -133,7 +137,19 @@ RE_POLL_UP = re.compile(r"\bup=(\d+)s\b")
 # the tag's last panel refresh since boot (1.1.0-51+, tap polls): img=<result>/<0.1 s>,
 # result 1 = done, 0 = the panel never reacted, 2 = still busy when the wait ran out
 RE_POLL_IMG = re.compile(r"\bimg=(\d+)/(\d+)\b")
-REFRESH_RESULT = {0: "panel did not react", 1: "done", 2: "timed out"}
+REFRESH_RESULT = {0: "panel did not react", 1: "done", 2: "timed out",
+                  3: "refused, made for another screen size", 4: "broken off, not all of it arrived"}
+# ... and why the picture of the last push is not on the glass, for the Fleet screen
+NOT_SHOWN = {
+    0: "The tag's panel did not react, so it still shows the old picture.",
+    2: "The tag's panel did not finish its refresh in time. The picture may be incomplete.",
+    3: "The tag refused the picture: it was made for another screen size.",
+    4: "The picture did not arrive in one piece, so the tag kept the old one. Send it again.",
+}
+NOT_SHOWN_OLD_GANYMEDE = ("The tag dropped the picture, and its firmware cannot say why. "
+                          "Update it to 1.1.1-72 or newer to find out.")
+IMG_WHY_FW = (1, 1, 1, 72)      # Ganymede from this build says why
+BUSY_FIX_FW = (1, 1, 0, 68)     # Europa before this could not read its panel: 0 means nothing
 # A tap on the tag (any phone or NFC reader near it) makes the tag poll at once with the
 # fw= report (jupiter/europa/src/main.c, nfc_info). The only other poll with it is the first after a
 # reset, about a second after boot, so an fw= poll from a tag that has been up a while is a
@@ -369,6 +385,8 @@ class App:
         self._tap_at: dict[int, float] = {}
         # name, when, render key (the key lets the Fleet show the frame as a thumb)
         self.tag_push: dict[int, tuple[str, float, str | None]] = {}
+        # what the tag said about the picture of that push: (error or None, when it said so)
+        self.tag_shown: dict[int, tuple[str | None, float]] = {}
         # Editable per tag: alias, notes, and fleet-map position
         self.tag_meta: dict[int, dict] = {}
         self.send_to: int | None = None
@@ -950,6 +968,7 @@ class App:
         counted: int | None = None
         hub_booted = False
         fw_event = None
+        shown_event = None
         fw_store = None
         volt_store = None
         rssi_store = None
@@ -1001,6 +1020,10 @@ class App:
                 flags = RE_POLL_RADIO.search(text)
                 pf_tap = (bool(int(flags.group(2), 16) & SM_PF_TAP)
                           if flags and RE_POLL_LOAD.search(text) else None)
+                if flags is None and RE_POLL_BOARD.search(text):
+                    # Juno and Mariner leave the flags out, and no tag of theirs reports taps:
+                    # this is the report after a refresh or the hourly one
+                    pf_tap = False
                 prev_fw = self.tag_fw.get(addr)
                 if self._is_tap(addr, fw is not None,
                                 int(up_seen.group(1)) if up_seen else None, " dup" in text,
@@ -1042,6 +1065,12 @@ class App:
                         result = int(img.group(1))
                         refresh = (f", last refresh {REFRESH_RESULT.get(result, result)}"
                                    f" in {int(img.group(2)) / 10:.1f} s")
+                        why = self._not_shown(addr, result, text, (major, minor, patch, build))
+                        push, told = self.tag_push.get(addr), self.tag_shown.get(addr)
+                        if push is not None and why is not False:
+                            if why and (told is None or told[1] < push[1] or told[0] != why):
+                                shown_event = ("fail", f"{addr:04X}", f"{push[0]} is not on the screen. {why}")
+                            self.tag_shown[addr] = (why, time.time())
                     fw_event = None if hourly else ("firmware", f"{addr:04X}",
                                 f"{major}.{minor}.{patch}-{build}, avg {avg} uA, ~{life} d"
                                 + (f", up {uptime_text(uptime)}" if uptime is not None else "")
@@ -1150,6 +1179,8 @@ class App:
             self.store.add_voltage(hex_id, vraw, at, **extra)   # every reading, for the history chart
         if fw_event is not None:
             self._event(*fw_event)
+        if shown_event is not None:
+            self._event(*shown_event)
         if installed is not None:
             self._event(*installed)
         if tap is not None:
@@ -1160,6 +1191,19 @@ class App:
                                  daemon=True).start()
         if learn:
             self._learn_boot_state(key)
+
+    def _not_shown(self, addr: int, result: int, text: str, fw: tuple) -> str | None | bool:
+        """Why the last picture is not on the glass, None when it is, False when the report
+        does not tell. `result`: the tag's img= code (shelfmsg.h SM_POLL_IMG_ST)."""
+        if result == 1:
+            return None
+        if result == 0:
+            board = RE_POLL_BOARD.search(text)
+            if (int(board.group(1), 16) if board else self._board_of(addr)) == 0x13:
+                return NOT_SHOWN_OLD_GANYMEDE if fw < IMG_WHY_FW else NOT_SHOWN[0]
+            if fw < BUSY_FIX_FW:
+                return False
+        return NOT_SHOWN.get(result, False)
 
     def _is_tap(self, addr: int, extended: bool, uptime: int | None, dup: bool,
                 now: float | None = None, pf_tap: bool | None = None) -> bool:
@@ -1424,6 +1468,16 @@ class App:
                 or HUB_NAME_RADIO.get(name)
                 or (None if name else "axsem"))     # firmware from before radio= and board=
 
+    def _board_of(self, addr: int) -> int | None:
+        """The board id of a tag (shelfboard.h): what it reported, else what the radio of the
+        hub that hears it says (HUB_RADIO_TAG_BOARD), else None."""
+        with self.lock:
+            board = (self.tag_meta.get(addr) or {}).get("board")
+            if board is not None:
+                return board
+            key = self.tag_hub.get(addr)
+            return HUB_RADIO_TAG_BOARD.get(self._hub_radio_kind(key)) if key else None
+
     def _heard_by(self, addr: int, key: str) -> bool:
         """A tag polled through `key`. True when that gave it another hub than it had.
         Called under self.lock."""
@@ -1500,6 +1554,9 @@ class App:
             pane_states = [self._pane_state(key, counts) for key in self.keys]
             for addr, count in self.tags.items():
                 push = self.tag_push.get(addr)
+                told = self.tag_shown.get(addr)
+                if told is not None and (push is None or told[1] <= push[1]):
+                    told = None                     # about an earlier picture
                 meta = self.tag_meta.get(addr) or {}
                 detail[str(addr)] = {
                     "count": count,
@@ -1532,11 +1589,14 @@ class App:
                     # and whether it is on its fallback (profile 0) right now
                     "radio": meta.get("radio"),
                     "radio_fallback": meta.get("radio_fallback"),
-                    # the board id it reports (shelfboard.h; None = firmware before 1.1.0-69)
-                    "board": meta.get("board"),
+                    # its board id (shelfboard.h; None = not known), whether it is only
+                    # worked out from its hub (_board_of), and the panel that board has
+                    "board": self._board_of(addr),
+                    "board_assumed": meta.get("board") is None,
+                    "panel": self._panel_of(addr),
                     # the pane of the hub that last heard it (None: not known)
                     "hub": self.tag_hub.get(addr),
-                    "board_name": firmware_board_name(meta.get("board")),
+                    "board_name": firmware_board_name(self._board_of(addr)),
                     "radio_pending": next(
                         (j["params"].get("profile") for j in reversed(self.queue)
                          if j["addr"] == addr and j["kind"] == "radio"
@@ -1555,6 +1615,9 @@ class App:
                             "thumb": (
                                 f"/api/preview.png?t={push[2]}&kind=device" if push[2] else None
                             ),
+                            # from the tag's report since: is it on the glass, and if not, why
+                            "shown": told is not None and told[0] is None,
+                            "error": told[0] if told is not None else None,
                         }
                         if push is not None
                         else None
@@ -2500,7 +2563,7 @@ class App:
             image, entry = firmware.check_image(Path(path))
         except firmware.ImageError as exc:
             return {"ok": False, "error": str(exc)}
-        wrong = firmware.check_board(image, (self.tag_meta.get(addr) or {}).get("board"))
+        wrong = firmware.check_board(image, self._board_of(addr))
         if wrong:
             return {"ok": False, "error": wrong}
         key = self.hub_key_for(addr)
@@ -2681,7 +2744,7 @@ class App:
             if ok and self.hub_key_for(addr) != key:
                 ok, why = False, "it is on another hub than the rest"
             if ok:
-                why = firmware.check_board(image, (self.tag_meta.get(addr) or {}).get("board"))
+                why = firmware.check_board(image, self._board_of(addr))
                 ok = why is None
             (targets.append(addr) if ok else skipped.append(f"{addr:04X}: {why}"))
         if not targets:
@@ -2919,6 +2982,7 @@ class App:
                 self.tags.pop(addr, None)
                 self.tag_seen.pop(addr, None)
                 self.tag_push.pop(addr, None)
+                self.tag_shown.pop(addr, None)
                 self.tag_meta.pop(addr, None)
                 if self.prefs["tag_poll_delay_s"].pop(f"{addr:04X}", None) is not None:
                     prefs_changed = True
@@ -2997,9 +3061,7 @@ class App:
         """
         from . import flashdump
 
-        with self.lock:
-            board = (self.tag_meta.get(addr) or {}).get("board")
-        limit = flashdump.flash_size(board, DUMP_MAX)
+        limit = flashdump.flash_size(self._board_of(addr), DUMP_MAX)
         if length <= 0 or length > limit or start < 0 or start + length > limit:
             return {"ok": False, "error": f"range 0x{start:X}+{length} is outside the flash"}
         key = self.hub_key_for(addr)
@@ -3672,7 +3734,7 @@ class App:
     def _rename_tag(self, old: int, new: int) -> None:
         """Re-key every in-memory table and the stored row after an assignment."""
         with self.lock:
-            for table in (self.tags, self.tag_seen, self.tag_push, self.tag_meta, self.tag_fw,
+            for table in (self.tags, self.tag_seen, self.tag_push, self.tag_shown, self.tag_meta, self.tag_fw,
                           self.tag_hub, self._tag_hub_at):
                 if old in table:
                     table[new] = table.pop(old)
@@ -3717,18 +3779,21 @@ class App:
         fit=stretch, dither=threshold, so it reaches the glass pixel for pixel."""
         with self.lock:
             meta = self.tag_meta.get(addr) or {}
-            board, poll_s, rssi = meta.get("board"), meta.get("poll_s"), meta.get("rssi")
+            board, poll_s, rssi = self._board_of(addr), meta.get("poll_s"), meta.get("rssi")
         return {"display": self._display_of(addr), "board_id": board,
                 "poll_s": poll_s, "rssi": rssi}
 
     def _display_of(self, addr: int) -> str:
-        """The display preset id of a tag, from the board id it reported (shelfboard.h):
-        Ganymede (0x13) is the 7.4" BWRY, everything else - and a tag that has not
-        reported a board yet - the default 2.6" BWR."""
+        """The display preset id of a tag, from its board (_board_of): Ganymede (0x13) is
+        the 7.4" BWRY, Io the 4.4" BWR, an unknown one the default 2.6" BWR."""
         from . import displays
-        with self.lock:
-            board = (self.tag_meta.get(addr) or {}).get("board")
-        return displays.preset_for_board(board).id
+        return displays.preset_for_board(self._board_of(addr)).id
+
+    def _panel_of(self, addr: int) -> list[int]:
+        """[width, height] of a tag's panel in pixels, as its frames are drawn."""
+        from . import displays
+        preset = displays.preset_for_board(self._board_of(addr))
+        return [preset.width, preset.height]
 
     def ink_tag_info(self, hex_id: str) -> dict:
         """What an app may know about a tag: alias, notes, battery volts, display."""
@@ -3739,12 +3804,12 @@ class App:
         with self.lock:
             meta = dict(self.tag_meta.get(addr) or {})
             vdd = self._vdd_of(addr, time.time())
+            board = self._board_of(addr)
         from . import displays
         return {"alias": meta.get("alias"), "notes": meta.get("notes"),
                 "battery": vdd["volts"] if vdd else None,
-                # from the board id the tag reports; None (default preset) until it has
-                "display": (displays.preset_for_board(meta["board"]).id
-                            if meta.get("board") is not None else None)}
+                # None (default preset) while its board is not known
+                "display": displays.preset_for_board(board).id if board is not None else None}
 
     # ── the image push ─────────────────────────────────────────────────────
     def _wait_line(self, key: str, pattern, start: int, timeout: float):

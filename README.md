@@ -56,7 +56,7 @@ from shelfkit.inkservices import InkApp
 
 app = InkApp("hello", title="Hello", description="A counter and a message, set from your phone",
              layout="layout.xml")
-app.config_field("greeting", label="Greeting", default="Hello!")
+app.config_field("greeting", label="Greeting", default="Hello!")   # also: time, date, number, choice, toggle
 
 @app.data
 def data(tag):
@@ -173,6 +173,18 @@ address).
 
 ## Getting started
 
+### 0. Check your computer
+
+```
+setup.cmd               # Windows
+sh setup.sh             # Linux / Raspberry Pi / macOS
+```
+
+This creates `.venv` with the server's packages (and makes it again when it no longer works, such as
+after copying the folder from another computer), then lists which tools for building and flashing each
+board are installed and how to get the rest. Add `--install` to also install the ones that can be
+installed automatically. Only the part marked "needed" is required to run the server.
+
 ### 1. Firmware
 
 You need [SDCC](https://sdcc.sourceforge.net/) (verified with 3.6.0) for the 8051 boards, and the
@@ -281,6 +293,7 @@ web pages are the app.
 
 | Document | Contents |
 |---|---|
+| [AGENTS.md](AGENTS.md) | For AI agents: boards, rules, where things are, and the `shelfkit` MCP that controls the running server |
 | [InkServices.md](Documentation/InkServices.md) | The apps vision: what InkServices are for, the app ideas |
 | [InkLayout.md](Documentation/InkLayout.md) | The layout language, renderer, skill file and status |
 | [plans/2026-11-11-inkservices.md](Documentation/plans/2026-11-11-inkservices.md) | The implementation plan, progress and roadmap |
@@ -291,6 +304,7 @@ web pages are the app.
 | [nfc-field-detect.md](Documentation/nfc-field-detect.md) | NFC wake-on-field: pin, EEPROM config, findings |
 | [fleet/README.md](Documentation/fleet/README.md) | **Every board by fleet name** (Europa, Io, Ganymede, Galileo, Juno, Voyager, Hubble...): which firmware, release file, programmer and hub each one needs; one page per board |
 | [ganymede-bringup.md](Documentation/ganymede-bringup.md) | Ganymede 7.4" BWRY (EFR32FG22) bring-up, SWD unlock/flashing, RAIL, multi-colour ECO, EM2 sleep and 24-bit OTA guide |
+| [ganymede-power-analysis.md](Documentation/ganymede-power-analysis.md) | Ganymede battery life: estimate, possible savings, what to measure first |
 | [signal-list.md](Documentation/signal-list.md) | Pin map of the Vusion board |
 | [ShelfKit-Server/README.md](ShelfKit-Server/README.md) | The web app in depth: screens, pipeline, API, compression |
 | [tooling/README.md](ShelfKit-Firmware/tooling/README.md) | Building, flashing, OTA sending, ID assignment, flash read-back |
