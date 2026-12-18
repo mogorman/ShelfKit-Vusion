@@ -57,3 +57,7 @@ ShelfKit-Server/native/.cache/
 # PlatformIO build + library dirs (ESP32 Hub-IP firmware)
 .pio/
 .piolibdeps/
+
+# KiCad local project state
+*.kicad_prl
+
