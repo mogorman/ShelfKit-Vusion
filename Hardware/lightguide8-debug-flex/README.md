@@ -19,7 +19,7 @@ with +X right and +Y down the flex.
 | Item | Value |
 |---|---|
 | Outline | Symmetric about the guide-hole axis: 17.6 mm top section, equal 45 degree shoulders to a 22.6 mm module tail; 54.6 mm tall, 0.1 mm flex |
-| Guide holes | 2x PTH 1.9 mm pad / 1.5 mm drill (0.2 mm annular ring) at (0, 0) and (0, +3.5) |
+| Guide holes | 2x PTH 1.9 mm pad / 1.5 mm drill (0.2 mm annular ring, covered by solder mask) at (0, 0) and (0, +3.5) |
 | Test pads | 1.0 mm ENIG PTH, 0.4 mm drill, exposed both sides, 2.0 mm vertical pitch |
 | Left columns | x = -6.0, -4.0 mm (outer to inner) |
 | Right columns | x = +3.5, +5.5, +7.5 mm |
@@ -89,7 +89,7 @@ two power routes start on B.Cu from the pads.
 - Test pads and the two guide holes are plated through holes open on both
   sides; solder mask tenting is off for both the test pads and the two power
   vias. Power vias are 0.7 mm over a 0.3 mm drill (0.2 mm annular ring).
-- Silkscreen text is at least 0.8 mm with 0.15 mm stroke and is kept clear of pads;
+- Silkscreen text is at least 0.8 mm with 0.2 mm stroke and is kept clear of pads;
   ESP32 pin labels sit in the widened 22.6 mm tail margin.
 - Signal routes run on F.Cu and the two power routes on B.Cu.
 - A stiffener behind the ESP32 footprint is recommended if the fab offers it.
