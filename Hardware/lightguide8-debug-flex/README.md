@@ -21,7 +21,7 @@ with +X right and +Y down the flex.
 | Outline | Symmetric about the guide-hole axis: 17.6 mm top section, equal 45 degree shoulders to a 22.0 mm module tail; 41.6 mm tall, 0.1 mm flex |
 | Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
 | Test pads | 1.0 mm ENIG PTH, 0.4 mm drill, exposed both sides, 2.0 mm vertical pitch |
-| Left columns | x = -5.5, -3.5 mm (outer to inner) |
+| Left columns | x = -6.0, -4.0 mm (outer to inner) |
 | Right columns | x = +3.5, +5.5, +7.5 mm |
 | Pad rows | y = 0, +2.0, +4.0 mm |
 | Tag bottom edge | y = +14.0 mm (10 mm below bottom pad row) |
@@ -41,12 +41,12 @@ middle-row pads are left unconnected.
 
 | Signal | Test pad (x, y) |
 |---|---|
-| RX | (-3.5, 0) |
+| RX | (-4.0, 0) |
 | +3V3 | (+3.5, 0) |
-| TX | (-5.5, +2.0) |
-| RST | (-3.5, +2.0) |
-| DBG ENA | (-5.5, +4.0) |
-| PB3 | (-3.5, +4.0) |
+| TX | (-6.0, +2.0) |
+| RST | (-4.0, +2.0) |
+| DBG ENA | (-6.0, +4.0) |
+| PB3 | (-4.0, +4.0) |
 | DATA | (+3.5, +4.0) |
 | CLK | (+5.5, +4.0) |
 | GND | (+7.5, +4.0) |
