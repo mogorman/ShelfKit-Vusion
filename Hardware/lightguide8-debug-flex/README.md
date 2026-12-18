@@ -66,11 +66,11 @@ Connections used:
 
 | Tag signal | ESP32 pad |
 |---|---|
-| TX | GPIO8 |
-| DBG ENA | GPIO9 |
-| RX | GPIO10 |
-| RST | GPIO11 |
-| PB3 | GPIO12 |
+| DBG ENA | GPIO8 |
+| PB3 | GPIO9 |
+| RST | GPIO10 |
+| TX | GPIO11 |
+| RX | GPIO12 |
 | +3V3 | 3V3 |
 | GND | GND |
 | CLK | GPIO7 |
@@ -78,7 +78,8 @@ Connections used:
 
 GPIO8-GPIO12 were chosen for clean routing; the ESP32-S3 UART can be remapped
 to these pins through the GPIO matrix. Change this table if firmware expects
-different pins.
+different pins. The top test-pad vias sit in the gaps between the pads; signal
+routes run on F.Cu and the two power routes on B.Cu.
 
 ## Fabrication notes
 
