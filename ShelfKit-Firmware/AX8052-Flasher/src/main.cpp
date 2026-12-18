@@ -180,11 +180,8 @@ static void ax_uart_boot_dance(void) {
   pinMode(kPinResetN, INPUT);
 }
 
-// Take the debug drive lines off the bus while a UART relay runs. The AX8052
-// debug bus is separate from the PB4/PB5 UART, but a driven debug line (CLK low,
-// DATA high) or a loaded DBG_EN holds the chip out of its normal boot. Leaving
-// every one of them high-Z is electrically the same as unplugging the debug
-// wires; restore the normal idle state with ax_pins_begin() when done.
+// Release the debug lines while idle: CLK (37), DATA_IN (33), RESET_N (34) and
+// DBG_EN (38) must all be high-Z inputs, so they never drive the tag's nets.
 static void ax_release_debug_bus(void) {
   pinMode(kPinClk, INPUT);
   pinMode(kPinDataOut, INPUT);
@@ -192,6 +189,7 @@ static void ax_release_debug_bus(void) {
   pinMode(kPinOe, OUTPUT);
   digitalWrite(kPinOe, HIGH);  // buffer off (if fitted); a dangle if not
   pinMode(kPinDbgEn, INPUT);
+  pinMode(kPinResetN, INPUT);
 }
 
 // Relay the PC console to the AX8052 bootloader over UART1 (PB4 TX / PB5 RX).
@@ -288,7 +286,7 @@ static void cmd_run(void) {
   // as on a cold boot. Held low, the ESP32 fights the NFC/BOOT net on the real
   // PCB through the whole radio init.
   pinMode(kPinBoot, INPUT_PULLUP);
-  pinMode(kPinResetN, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT);
   Serial1.end();
   // Forward the app's own boot output at its 115200: the banner (with the fw
   // version) and then "radio ok, ... listening" or "radio init failed, err=N".
@@ -311,7 +309,7 @@ static void cmd_run(void) {
 static void cmd_relay(void) {
   ax_release_debug_bus();
   pinMode(kPinBoot, INPUT_PULLUP);    // BOOT high: a reset must run the app
-  pinMode(kPinResetN, INPUT_PULLUP);  // RESET_N high: not held in reset
+  pinMode(kPinResetN, INPUT);  // RESET_N high: not held in reset
   Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
   while (Serial.available()) Serial.read();
   Serial.println("bridge: transparent console<->UART0 @115200; reboot the ESP32 to leave");
@@ -378,7 +376,7 @@ static void cmd_diag(void) {
   // normal state, as on a cold boot; held low, the ESP32 fights the NFC/BOOT net
   // for the whole init.
   pinMode(kPinBoot, INPUT_PULLUP);
-  pinMode(kPinResetN, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT);
   Serial1.end();
   // Switch to the app's 115200 at once, so its boot banner and "radio ok" (or
   // "radio init failed") are captured instead of lost during the baud change.
@@ -395,7 +393,7 @@ static void cmd_diag(void) {
   dump_stream(2000, "E");
   Serial1.end();
   pinMode(kPinBoot, INPUT_PULLUP);
-  pinMode(kPinResetN, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT);
   Serial.println("diag: done");
 }
 
@@ -412,7 +410,7 @@ static void cmd_app(void) {
   digitalWrite(kPinResetN, 0);          // reset with BOOT high
   delay(20);
   digitalWrite(kPinResetN, 1);
-  pinMode(kPinResetN, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT);
   Serial1.begin(115200, SERIAL_8N1, kPinUartRxd, kPinUartTxd);
   {
     uint32_t guard[] = {4000, 1500, 1500};
@@ -1198,8 +1196,11 @@ static void handle_line(char* line) {
 void setup(void) {
   Serial.begin(115200);
   ax_pins_begin();
+  // Straight to high-Z idle: from power-on the debug lines must not drive the
+  // tag's LED/debug nets until a command actually needs them.
+  ax_release_debug_bus();
   delay(200);
-  Serial.printf("AX8052 Flasher build 20261201-flashboot (clock %d ns/half, %d kHz)\n",
+  Serial.printf("AX8052 Flasher build 20261217-hiz-idle (clock %d ns/half, %d kHz)\n",
                 kClockHalfNs, 500000 / kClockHalfNs);
   Serial.printf("esp32 md5=%s (OTA build)\n", ESP.getSketchMD5().c_str());
   ax_report_clock();
@@ -1225,6 +1226,9 @@ void loop(void) {
       }
       n = 0;
       handle_line(buf);
+      // Idle high-Z: never leave the debug lines driving the tag between
+      // commands (they double as the panel LED nets on the shelf board).
+      ax_release_debug_bus();
       continue;
     }
     if (n < (int)sizeof(buf) - 1) buf[n++] = c;

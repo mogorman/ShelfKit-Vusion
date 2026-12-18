@@ -115,7 +115,7 @@ static void driveReset(int level) {
   pinMode(kPinResetN, OUTPUT);
   digitalWrite(kPinResetN, level);
 }
-static void releaseReset(void) { pinMode(kPinResetN, INPUT_PULLUP); }
+static void releaseReset(void) { pinMode(kPinResetN, INPUT); }
 
 // ── persist / load ───────────────────────────────────────────────────────────
 static void saveCfg() { prefs.putBytes("c", &cfg, sizeof cfg); }
@@ -380,7 +380,7 @@ void net_init(void) {
   // Leave the hub running: BOOT and RESET_N released (a later reset runs the
   // app). applyControl switches them to outputs only while a flash drives them.
   pinMode(kPinBoot, INPUT_PULLUP);
-  pinMode(kPinResetN, INPUT_PULLUP);
+  pinMode(kPinResetN, INPUT);
 
   if (cfg.configured) {
     connectWifi();

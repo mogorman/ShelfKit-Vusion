@@ -219,6 +219,18 @@ void ax_report_clock(void) {
 
 void ax_enter_debug(void) {
   g_data_mode = kDataUnknown;   // the reset pulse may have re-muxed PB6/PB7
+  // Idle leaves these high-Z (ax_release_debug_bus); re-assert the driven
+  // idle levels before the mux switches PB6/PB7 to the debug port, and make
+  // RESET_N drivable again for the reset pulse below.
+  pinMode(kPinClk, OUTPUT);
+  digitalWrite(kPinClk, LOW);
+  pinMode(kPinDataOut, OUTPUT);
+  digitalWrite(kPinDataOut, HIGH);
+  pinMode(kPinResetN, OUTPUT);
+  // DBG_EN must be driven, not merely written: ax_release_debug_bus() leaves it
+  // INPUT, and digitalWrite() on an input pin is a no-op, so the debug port
+  // would never be enabled and the chip would never answer.
+  pinMode(kPinDbgEn, OUTPUT);
   digitalWrite(kPinDbgEn, HIGH);
   if (g_trace) {
     g_trace->dbg_en = read_bit(kPinDbgEn);
@@ -242,6 +254,14 @@ void ax_enter_debug(void) {
 // running until the connect session halts it. A post-mortem on a wedged app -
 // ax_enter_debug's reset pulse would destroy exactly the state being asked for.
 void ax_enter_debug_noreset(void) {
+  // Same re-assertion as ax_enter_debug: the lines may be high-Z from a
+  // previous release, and the bit-bang writes raw registers that only drive
+  // once the pins are back in OUTPUT mode.
+  pinMode(kPinClk, OUTPUT);
+  digitalWrite(kPinClk, LOW);
+  pinMode(kPinDataOut, OUTPUT);
+  digitalWrite(kPinDataOut, HIGH);
+  pinMode(kPinDbgEn, OUTPUT);   // same trap as ax_enter_debug: INPUT + digitalWrite is a no-op
   digitalWrite(kPinDbgEn, HIGH);
   delay(2);   // PB6/PB7 leave GPIO service and become the debug lines
 }

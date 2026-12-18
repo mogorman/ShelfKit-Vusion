@@ -147,7 +147,7 @@ ARM_DIRS = [Path(r"C:\Program Files\Arm"),                          # winget, fr
             Path(r"C:\SiliconLabs\SimplicityStudio\v5\developer\toolchains\gnu_arm")]
 # shelfota.h OTA_MAX_IMAGE: an application bigger than this cannot be sent over the
 # air, even though it still fits when flashed over the wire.
-OTA_IMAGE_WINDOW = 0xA7F0
+OTA_IMAGE_WINDOW = 0xD000
 
 
 # ── toolchain ──────────────────────────────────────────────────────────────

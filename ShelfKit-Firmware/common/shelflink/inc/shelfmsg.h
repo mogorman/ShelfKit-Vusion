@@ -308,7 +308,7 @@
 #define SM_OP_MC_MISS       20
 #define SM_MC_ADDR(g)       (0xFF00u | (uint8_t)(g))
 #define SM_MC_JOIN_LEN      10
-#define SM_MC_MAX_CHUNKS    720     /* bitmap bits: OTA_MAX_IMAGE / 64, rounded up */
+#define SM_MC_MAX_CHUNKS    832     /* bitmap bits: OTA_MAX_IMAGE / 64, rounded up */
 
 /*
  * The tag's key (tags from 1.2.0-92 on; common/shelfkey, Documentation/wireless-security.md).

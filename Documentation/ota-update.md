@@ -113,7 +113,7 @@ Serial flashing is unchanged, and it still works if the OTA image is broken.
 
 | Region | Range | Use |
 |---|---|---|
-| application | `0x0000–0xD7FD` | up to 55,038 B in flash; as an OTA image it must fit the `0x3000–0xD7FE` window, i.e. 43,006 B (currently 40,921 B) |
+| application | `0x0000–0xD7FD` | up to 55,038 B in flash; as an OTA image it is capped at `OTA_MAX_IMAGE` = `0xD000` (53,248 B), keeping it clear of the `0xD000–0xDFFF` jump-vector/bootloader sector |
 | jump vector | `0xD7FE–0xD7FF` | the application entry, written when one is flashed |
 | bootloader | `0xD800–0xFBFF` | 9,216 B region, 8,819 B used, 397 B free |
 | reserved | `0xFC00–0xFFFF` | not in the bootloader's CRC range; nothing links into it |
@@ -185,13 +185,16 @@ A 40 KB image is ~1,460 chunks and takes a couple of minutes; the transfer waits
 bootloader prints `OTA image len=… crc=…` and `OTA ok, booting`.
 
 `--dry-run` parses and checksums without touching the radio — worth doing before
-every real transfer. It also refuses an image that would not fit the window
-(`0x3000–0xD7FE`, 43,006 bytes).
+every real transfer. It also refuses an image larger than `OTA_MAX_IMAGE` (`0xD000`,
+53,248 bytes: staged at `0x3000` in SPI, but programmed to code flash from 0, so it
+must stay below the `0xD000–0xDFFF` jump-vector/bootloader sector).
 
 ### Headroom
 
-The image window is 43,006 bytes (`0x3000–0xD7FE`; the sender caps it at 43,000, `OTA_MAX_IMAGE`). The
-current application is **38,928 bytes** (1.3.0-93, with partial refresh), so about **4.0 KB** are left. `build-all.py` prints the figure after every build.
+The OTA image cap is 53,248 bytes (`OTA_MAX_IMAGE` = `0xD000`; the image is staged at `0x3000`
+in SPI but programmed to code flash from 0, so it must stay below the `0xD000–0xDFFF`
+jump-vector/bootloader sector). The current application is about 43 KB, leaving roughly
+10 KB of OTA headroom.
 
 The bootloader region is 9,216 bytes and the bootloader takes 8,819 of them, leaving 397.
 
@@ -205,8 +208,8 @@ depends on the radio settings and on how many polls a tag misses, and the number
 
 ## Known gaps
 
-- Images carry a board ID since 1.1.0-69. The server and `ota-send.py` refuse an image for another
-  board, and the tag installs nothing that does not hold its own ID. An older image has no ID and is
-  refused too: rebuild it or flash it over the wire.
+- **No target identity in the image.** The sender only checks that the file starts
+  with a reset jump and fits; `ota-send.py` would happily accept a hub image for a
+  tag. A build-time marker byte in the header would fix that.
 - No resume (BEGIN always erases), no rollback to the previous image, no signature.
 - No progress feedback from the tag during the transfer beyond per-frame ACKs.
