@@ -91,15 +91,15 @@ two power routes start on B.Cu from the pads.
   vias. Power vias are 0.7 mm over a 0.3 mm drill (0.2 mm annular ring).
 - Silkscreen text is at least 0.8 mm with 0.2 mm stroke and is kept clear of pads;
   ESP32 pin labels sit in the widened 22.6 mm tail margin.
-- Left-side RST and RX run on B.Cu from their PTH test pads to target vias at
-  (4.6, 42.8) and (4.6, 45.34) just inside ESP32 pins 11 and 12, with short
-  F.Cu stubs into the castellation pads. TX, DBG ENA, PB3 and all right-side
-  signals run on F.Cu.
-- +3V3 runs on B.Cu from its PTH test pad to a target via at (4.6, 50.42)
-  beside the ESP32 3V3 pin, then a short F.Cu stub. GND runs on B.Cu down the
-  right side and across to a via at (4.6, 52.96) beside the GND pin, crossing
-  under the DATA/CLK F.Cu routes on the way, then a short F.Cu stub.
-- A stiffener behind the ESP32 footprint is recommended if the fab offers it.
+- Left-side TX, DBG ENA, PB3, RST and RX have identical traces on both
+  F.Cu and B.Cu, tied together at the PTH test pads and by a via inside each
+  ESP32 castellation pad.
+- +3V3 has identical F.Cu and B.Cu traces from its PTH test pad to a via in
+  the 3V3 castellation pad.
+- GND has a full B.Cu trace and matching F.Cu segments, tied at the PTH test
+  pad, a via in the GND castellation pad, and two vias at (19.5, 32.5) and
+  (19.5, 37.4). Between those two vias it jumps on B.Cu under the DATA/CLK
+  lines. DATA and CLK remain F.Cu only.
 
 ## Checks
 
