@@ -1,6 +1,10 @@
 {
   "lockfile_version": "1",
   "packages": {
+    "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#kicad": {
+      "last_modified": "1970-01-01T00:00:00Z",
+      "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#kicad"
+    },
     "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312": {
       "last_modified": "1970-01-01T00:00:00Z",
       "resolved": "github:NixOS/nixpkgs/9ac0edc06bfb33e6c0000be79d98ef8d89e26503#python312"
