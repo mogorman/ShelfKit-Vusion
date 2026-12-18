@@ -18,16 +18,16 @@ with +X right and +Y down the flex.
 
 | Item | Value |
 |---|---|
-| Outline | Symmetric about the guide-hole axis: 17.6 mm top section, equal 45 degree shoulders to a 22.0 mm module tail; 41.6 mm tall, 0.1 mm flex |
+| Outline | Symmetric about the guide-hole axis: 17.6 mm top section, equal 45 degree shoulders to a 22.0 mm module tail; 54.6 mm tall, 0.1 mm flex |
 | Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
 | Test pads | 1.0 mm ENIG PTH, 0.4 mm drill, exposed both sides, 2.0 mm vertical pitch |
 | Left columns | x = -6.0, -4.0 mm (outer to inner) |
 | Right columns | x = +3.5, +5.5, +7.5 mm |
 | Pad rows | y = 0, +2.0, +4.0 mm |
 | Tag bottom edge | y = +14.0 mm (10 mm below bottom pad row) |
-| Flex tail end | y = +39.2 mm (25.2 mm past tag edge) |
-| ESP32 board | 18 x 23.5 mm, x = +/-9 mm, y = +15.0 to +38.5 mm, USB faces the tail end |
-| Castellation pads | 18x oval 1.6 x 2.1 mm on F.Cu, 2x9 at 2.54 mm pitch, x = +/-9 mm, first row y = +17.18 mm |
+| Flex tail end | y = +52.2 mm (38.2 mm past tag edge) |
+| ESP32 board | 18 x 23.5 mm, x = +/-9 mm, y = +28.0 to +51.5 mm, USB faces the tail end |
+| Castellation pads | 18x oval 1.6 x 2.1 mm on F.Cu, 2x9 at 2.54 mm pitch, x = +/-9 mm, first row y = +30.18 mm |
 | Routing | F.Cu + B.Cu, 0.4 mm tracks, 0.2 mm clearance, 0.55/0.3 mm untented vias, 45 degree bends |
 
 The guide-hole spacing is taken as 3.5 mm from the photo scale: with the 2 mm
