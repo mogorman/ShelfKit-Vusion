@@ -79,8 +79,7 @@ Connections used:
 GPIO8-GPIO12 were chosen for clean routing; the ESP32-S3 UART can be
 remapped to these pins through the GPIO matrix. Change this table if firmware expects
 different pins. The PTH test pads act as unshielded layer-change vias, so
-routes can use either side: signal routes start on F.Cu from the pads and the
-two power routes start on B.Cu from the pads.
+routes can use either side.
 
 ## Fabrication notes
 
@@ -96,10 +95,13 @@ two power routes start on B.Cu from the pads.
   ESP32 castellation pad.
 - +3V3 has identical F.Cu and B.Cu traces from its PTH test pad to a via in
   the 3V3 castellation pad.
-- GND has a full B.Cu trace and matching F.Cu segments, tied at the PTH test
-  pad, a via in the GND castellation pad, and two vias at (19.5, 32.5) and
-  (19.5, 37.4). Between those two vias it jumps on B.Cu under the DATA/CLK
-  lines. DATA and CLK remain F.Cu only.
+- DATA and CLK run from their PTH test pads on F.Cu to top vias at
+  (18.46, 15) and (21, 15), then have identical F.Cu/B.Cu traces on 2.54 mm
+  lanes to via-in-pad at (21, 37.72) and (21, 35.18).
+- GND runs on B.Cu from its PTH test pad to a via at (15.92, 15), crossing
+  under the DATA/CLK top entry traces, then has identical F.Cu/B.Cu traces
+  to the via in the GND castellation pad at (3, 52.96). The three right-side
+  vertical lanes are at 2.54 mm pitch: x = 15.92, 18.46, 21.0 mm.
 
 ## Checks
 
