@@ -18,17 +18,17 @@ with +X right and +Y down the flex.
 
 | Item | Value |
 |---|---|
-| Outline | 24 x 44.5 mm rectangle, 0.1 mm flex |
+| Outline | Shaped: 15.6 mm across the test pads, flaring to 22.0 mm for the module; 41.6 mm tall, 0.1 mm flex |
 | Guide holes | 2x NPTH 1.5 mm at (0, 0) and (0, +3.5) |
 | Test pads | 1.0 mm ENIG copper, 2.0 mm vertical pitch |
 | Left columns | x = -5.5, -3.5 mm (outer to inner) |
 | Right columns | x = +3.5, +5.5, +7.5 mm |
 | Pad rows | y = 0, +2.0, +4.0 mm |
 | Tag bottom edge | y = +14.0 mm (10 mm below bottom pad row) |
-| Flex tail end | y = +39.5 mm (25.5 mm past tag edge) |
+| Flex tail end | y = +39.2 mm (25.2 mm past tag edge) |
 | ESP32 board | 18 x 23.5 mm, x = +/-9 mm, y = +15.0 to +38.5 mm, USB faces the tail end |
 | Castellation pads | 18x oval 1.6 x 2.1 mm on F.Cu, 2x9 at 2.54 mm pitch, x = +/-9 mm, first row y = +17.18 mm |
-| Routing | F.Cu + B.Cu, 0.25 mm tracks, 0.2 mm clearance, 0.6/0.3 mm vias |
+| Routing | F.Cu + B.Cu, 0.4 mm tracks, 0.2 mm clearance, 0.6/0.3 mm vias, 45 degree bends |
 
 The guide-hole spacing is taken as 3.5 mm from the photo scale: with the 2 mm
 pad pitch and 10 mm bottom margin, the photo gives 3.5 mm centre-to-centre for
