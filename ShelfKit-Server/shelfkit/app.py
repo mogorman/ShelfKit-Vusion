@@ -1155,7 +1155,7 @@ class App:
         installed = None
         if fw_store is not None and self.store is not None:
             hex_id, info = fw_store      # every report is kept, and the latest per tag
-            now_running = f"{info['version']}-{info['build']}"
+            now_running = f"{info['version']}-{info['build']:04x}"
             before = self.store.record_fw(hex_id, info["version"], info["build"],
                                           info["avg_ua"], info["life_days"], info["at"],
                                           info.get("uptime_s"))
@@ -3465,7 +3465,7 @@ class App:
             return False, "its firmware version could not be read"
         if have < RAIL_MIN_FW:
             want = ".".join(str(x) for x in RAIL_MIN_FW[:3]) + f"-{RAIL_MIN_FW[3]}"
-            got = f"{info['version']}-{info['build']}"
+            got = f"{info['version']}-{info['build']:04x}"
             return False, f"it runs {got}; the power mode needs {want} or later"
         return True, None
 

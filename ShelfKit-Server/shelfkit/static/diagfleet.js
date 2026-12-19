@@ -86,7 +86,7 @@ function fleetRows() {
       checkins: f?.checkins || null,
       day: f?.day || null,
       pushes: f?.pushes || null,
-      fw: row.fw ? `${row.fw.version}-${row.fw.build}` : f?.fw || null,
+      fw: row.fw ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` : f?.fw || null,
     };
   });
 }

@@ -156,7 +156,7 @@ def _active_tags_summary(state: dict, active_within_s: float | None = None) -> l
         load = vdd.get("load") or {}
         fw = info.get("fw") or {}
         fw_str = (
-            f"{fw['version']}-{fw['build']}"
+            f"{fw['version']}-{int(fw['build']):04x}"
             if fw.get("version") and fw.get("build") is not None
             else fw.get("version")
         )

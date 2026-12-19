@@ -1826,7 +1826,7 @@ function renderInspector() {
 
   const newest = (state?.firmware || []).find(
     (file) => file.ok && file.build && isTagFirmware(file));
-  const reported = row.fw ? `${row.fw.version}-${row.fw.build}` : null;
+  const reported = row.fw ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` : null;
   const outdated = reported && newest && newest.build !== reported;
   const facts = [
     ["Status", statusWord(row)],
@@ -1855,7 +1855,7 @@ function renderInspector() {
     ["Screen", `${row.panel[0]} × ${row.panel[1]}`],
     ["Last heard by", hubText(row.hub)],
     ["Firmware", row.fw
-      ? `${row.fw.version}-${row.fw.build}${outdated ? `, Release/ has ${newest.build}` : newest ? ", up to date" : ""}`
+      ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}${outdated ? `, Release/ has ${newest.build}` : newest ? ", up to date" : ""}`
       : "Not reported (tap the tag with a phone)", outdated],
     ["Power", row.fw ? `avg ${row.fw.avg_ua} \u00b5A, about ${row.fw.life_days} days on a CR2450` : "Not reported"],
     ["Reported", row.fw ? `${ageText(row.fw.age)} ago` : "Never"],
@@ -3825,7 +3825,7 @@ ui.bulkFlash.addEventListener("click", () => {
   if (!file) return;
   // a tag that already reports this build would only be restarted into it again
   const rows = tagRows().filter((row) => picked.has(row.hex));
-  const current = (row) => row.fw && file.build && `${row.fw.version}-${row.fw.build}` === file.build;
+  const current = (row) => row.fw && file.build && `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` === file.build;
   const todo = rows.filter((row) => !current(row)).map((row) => row.hex);
   const skipped = rows.length - todo.length;
   if (!todo.length) {

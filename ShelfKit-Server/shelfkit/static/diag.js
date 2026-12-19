@@ -917,7 +917,7 @@ function diagInstalledText() {
 }
 
 function renderDiagFacts(row) {
-  const reported = row.fw ? `${row.fw.version}-${row.fw.build}` : null;
+  const reported = row.fw ? `${row.fw.version}-${row.fw.build.toString(16).padStart(4, "0")}` : null;
   const place = row.row == null ? "Not on a shelf"
     : `${shelfName(String(row.row))}${row.col != null ? `, slot ${row.col}` : ""}`;
   const facts = [

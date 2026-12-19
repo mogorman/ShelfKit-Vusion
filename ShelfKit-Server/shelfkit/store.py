@@ -329,7 +329,7 @@ class Store:
         this is its first report.
         """
         when = time.time() if at is None else at
-        text = f"{version}-{build}"
+        text = f"{version}-{build:04x}"
         with self._lock:
             self._ensure_tag(hex_id, when)
             row = self._db.execute(

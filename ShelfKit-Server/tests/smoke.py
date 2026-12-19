@@ -383,18 +383,18 @@ def main() -> int:
         time.sleep(0.3)
         fwh = get("/api/fw-history?tag=0100")
         check("every firmware report is kept with its uptime",
-              [r[1:] for r in fwh["reports"]] == [["1.1.0-46", 14000, 1], ["1.1.0-46", 40, 3600],
-                                                  ["1.1.0-49", 14000, 2]], fwh)
+              [r[1:] for r in fwh["reports"]] == [["1.1.0-002e", 14000, 1], ["1.1.0-002e", 40, 3600],
+                                                  ["1.1.0-0031", 14000, 2]], fwh)
         check("a change of version is an install",
-              [i[1:] for i in fwh["installs"]] == [["1.1.0-46", None], ["1.1.0-49", "1.1.0-46"]],
+              [i[1:] for i in fwh["installs"]] == [["1.1.0-002e", None], ["1.1.0-0031", "1.1.0-002e"]],
               fwh)
         check("the install is in the tag's log",
-              any(row[3] == "installed" and row[4] == "1.1.0-46 -> 1.1.0-49"
+              any(row[3] == "installed" and row[4] == "1.1.0-002e -> 1.1.0-0031"
                   for row in get("/api/events?tag=0100&limit=50")["events"]))
         spans = get("/api/voltage?tag=0100&since=0")["firmware"]
         check("readings carry the firmware they were taken under",
-              [(s["version"], s["count"]) for s in spans] == [(None, 3), ("1.1.0-46", 2),
-                                                              ("1.1.0-49", 2)], spans)
+              [(s["version"], s["count"]) for s in spans] == [(None, 3), ("1.1.0-002e", 2),
+                                                              ("1.1.0-0031", 2)], spans)
         check("the plot gets the installs with the measurements",
               len(get("/api/power-runs?tag=0100")["installs"]) == 2)
         PORTS["SMOKE1"].feed("POLL src=0100 seq=08 rssi=-30 up=900s att=1 hubrssi=-33 vdd=0300"

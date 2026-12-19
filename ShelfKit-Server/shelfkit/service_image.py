@@ -522,7 +522,7 @@ def _draw_class_l(
     d.rectangle([rx0, c1_y, rx0 + cw, c1_y + c1_h], outline=BLACK, width=2)
     d.rectangle([rx0, c1_y, rx0 + cw, c1_y + 24], fill=hi, outline=BLACK, width=2)
     d.text((rx0 + 10, c1_y + 4), "FIRMWARE", font=_font(13), fill=hi_text)
-    fw_str = f"{fw['version']}-{fw['build']}" if fw else "not reported"
+    fw_str = f"{fw['version']}-{fw['build']:04x}" if fw else "not reported"
     d.text((rx0 + 10, c1_y + 32), _fits(fw_str, _font(22, mono=True), cw - 20), font=_font(22, mono=True), fill=BLACK)
     sub_fw = "ECO multi-colour" if display.encoding == "bwry" else "ECO chain-code"
     d.text((rx0 + 10, c1_y + 62), sub_fw, font=_font(12, mono=True, bold=False), fill=BLACK)
@@ -650,7 +650,7 @@ def _draw_class_m(
 
     y = body_top + 34
     d.text((rx0, y), "FIRMWARE", font=small, fill=BLACK)
-    _right(d, y, f"{fw['version']}-{fw['build']}" if fw else "not reported", bold, rx1)
+    _right(d, y, f"{fw['version']}-{fw['build']:04x}" if fw else "not reported", bold, rx1)
     y += 22
     d.text((rx0, y), "BATTERY", font=small, fill=BLACK)
     if battery:
@@ -750,7 +750,7 @@ def _draw_class_s(
     d.line([MARGIN, y, w - 1 - MARGIN, y], fill=BLACK, width=1)
     y += 5
     d.text((left, y), "FIRMWARE", font=small, fill=BLACK)
-    _right(d, y, f"{fw['version']}-{fw['build']}" if fw else "not reported", label, right)
+    _right(d, y, f"{fw['version']}-{fw['build']:04x}" if fw else "not reported", label, right)
     y += 16
     d.text((left, y), "BATTERY", font=small, fill=BLACK)
     if battery:
@@ -815,7 +815,7 @@ def _draw_class_xs(
     d.text((rx0, 7), "WIRELESS ID", font=_font(10), fill=RED)
     top_right = []
     if fw:
-        top_right.append(f"{fw['version']}-{fw['build']}")
+        top_right.append(f"{fw['version']}-{fw['build']:04x}")
     if battery:
         top_right.append(f"{battery['volts']:.2f}V")
     if top_right:

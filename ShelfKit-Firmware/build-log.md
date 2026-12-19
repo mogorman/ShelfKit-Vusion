@@ -88,3 +88,4 @@ Appended by `Tooling/build-all.py`. `dirty` = the build had uncommitted changes,
 | 2026-12-18 02:49 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 71582e230a304807 (118402 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
 | 2026-12-18 02:58 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa ba6b5a4e6d7b5f09 (118400 B); platform/ax8052/bootloader bc60500c2ff44ce8 (24464 B) |
 | 2026-12-18 09:14 | 1.1.1 | b0c3 | b0c34f2 dirty | jupiter/europa 90b622123881470c (118154 B); jupiter/io f35f3c4b0a72bd2d (36556 B); jupiter/io-probe d80b4a8f7bbaf463 (25052 B); saturn/zbs243 271c90fb5e99c141 (2562 B); probes/galileo f18a0fb9507147cc (74550 B); probes/juno 348e81619d3f9f9d (29130 B); probes/mariner 4b0b63b9b41289f4 (24062 B); telescopes/hubble 5b3e33691c26be9e (37120 B); platform/ax8052/bootloader 7d1317e408f005bc (24462 B) |
+| 2026-12-19 00:27 | 1.1.1 | 7a7c | 7a7c61e dirty | jupiter/europa 06dab6811d206528 (118108 B) |
