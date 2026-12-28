@@ -5151,7 +5151,7 @@ ui.pollDelayApply.addEventListener("click", async () => {
   const seconds = ui.pollDelay.value === "" ? 0 : Number(ui.pollDelay.value);
   ui.pollDelayApply.disabled = true;
   try {
-    const payload = await postJSON("/api/hub-poll", { delay_s: seconds });
+    const payload = await postJSON("api/hub-poll", { delay_s: seconds });
     render(payload.state);
     setText(ui.pollDelayStatus, "");
     toast(seconds
@@ -5169,7 +5169,7 @@ ui.inspectorPollApply.addEventListener("click", async () => {
   const seconds = ui.inspectorPoll.value === "" ? 0 : Number(ui.inspectorPoll.value);
   ui.inspectorPollApply.disabled = true;
   try {
-    const payload = await postJSON(`/api/tags/${inspected}/poll`, { delay_s: seconds });
+    const payload = await postJSON(`api/tags/${inspected}/poll`, { delay_s: seconds });
     render(payload.state);
     setText(ui.inspectorPollStatus, "");
     toast(seconds
@@ -5254,7 +5254,7 @@ function paintPickColour(id, colour) {
 
 async function loadPaintFiles() {
   try {
-    const data = await getJSON("/api/images");
+    const data = await getJSON("api/images");
     renderPaintFiles(data.files || []);
   } catch (err) {
     setText(ui.paintFiles, `Couldn't list saved images: ${err.message}`);
@@ -5275,7 +5275,7 @@ function renderPaintFiles(files) {
     use.addEventListener("click", async () => {
       if (!inspected) return;
       try {
-        const payload = await postResult("/api/paint", { tag: inspected, path: file.path });
+        const payload = await postResult("api/paint", { tag: inspected, path: file.path });
         render(payload.state);
         ui.paint.close();
         toast(`Image queued for ${payload.result.addr}`);
@@ -5287,7 +5287,7 @@ function renderPaintFiles(files) {
     del.type = "button";
     del.addEventListener("click", () => arm(del, "Sure?", async () => {
       try {
-        const payload = await postResult("/api/image/delete", { path: file.path });
+        const payload = await postResult("api/image/delete", { path: file.path });
         render(payload.state);
         await loadPaintFiles();
         toast(`Deleted ${file.name}`);
@@ -5308,7 +5308,7 @@ async function uploadPaintFile(file) {
       reader.onerror = () => reject(new Error("the file couldn't be read"));
       reader.readAsDataURL(file);
     });
-    const payload = await postResult("/api/image/upload",
+    const payload = await postResult("api/image/upload",
       { name: file.name, data: dataUrl });
     render(payload.state);
     await loadPaintFiles();
@@ -5351,7 +5351,7 @@ ui.paintDone.addEventListener("click", async () => {
   ui.paintDone.disabled = true;
   try {
     const data = ui.paintCanvas.toDataURL("image/png").split(",")[1] || "";
-    const payload = await postResult("/api/paint", { tag: inspected, data });
+    const payload = await postResult("api/paint", { tag: inspected, data });
     render(payload.state);
     ui.paint.close();
     toast(`Painted image queued for ${payload.result.addr}`);
@@ -5958,7 +5958,7 @@ function setViewingRssi(run) {
 async function showRunRssi(id) {
   const mine = ++rhist.seq;
   try {
-    const response = await fetch(`/api/power-runs?id=${id}`);
+    const response = await fetch(`api/power-runs?id=${id}`);
     const run = await response.json();
     if (mine !== rhist.seq || run.error || run.hex_id !== inspected) return;
     setViewingRssi(run);
@@ -5974,7 +5974,7 @@ async function deleteRunRssi(run) {
   if (!confirm(`Delete the archived measurement of ${fmtWhen(run.started_at)} → `
       + `${fmtWhen(run.ended_at)}? Its readings stay in the history.`)) return;
   try {
-    const result = await postJSON("/api/power-runs/delete", { id: run.id });
+    const result = await postJSON("api/power-runs/delete", { id: run.id });
     if (rhist.viewing === run.id) setViewingRssi(null);
     if (vhist.viewing === run.id) setViewing(null);
     rhist.runs = result.runs || [];
@@ -5996,7 +5996,7 @@ async function archiveRssi() {
   rui.archive.disabled = true;
   rui.msg.textContent = "";
   try {
-    const response = await fetch("/api/power-runs", {
+    const response = await fetch("api/power-runs", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tag: inspected, reason, note: rui.note.value }),
     });
@@ -6027,7 +6027,7 @@ async function refreshRssi() {
   if (!inspected || !$("rssi-box").open) return;
   const mine = ++rhist.seq;
   try {
-    const runsResponse = await fetch(`/api/power-runs?tag=${inspected}`);
+    const runsResponse = await fetch(`api/power-runs?tag=${inspected}`);
     const runs = await runsResponse.json();
     if (mine !== rhist.seq || runs.error || runs.hex_id !== inspected) return;
     rhist.runs = runs.runs || [];
@@ -6035,7 +6035,7 @@ async function refreshRssi() {
     drawRunsRssi();
     if (rhist.viewing != null) return;
     const [since, until] = rhistWindow();
-    const response = await fetch(`/api/rssi?tag=${inspected}&since=${since}&until=${until}`);
+    const response = await fetch(`api/rssi?tag=${inspected}&since=${since}&until=${until}`);
     const data = await response.json();
     if (mine !== rhist.seq || data.error || data.hex_id !== inspected) return;
     drawRssi(data);
