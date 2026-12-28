@@ -309,7 +309,7 @@ def bump_version(version: dict, part: str | None, set_to: str | None = None) -> 
 
 
 def version_text(version: dict) -> str:
-    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']:04x}"
+    return f"{version['major']}.{version['minor']}.{version['patch']}-{version['build']}"
 
 
 def version_defines(version: dict) -> list[str]:
@@ -335,7 +335,7 @@ def write_build_log(version: dict, results: list[dict], part: str | None) -> Non
     note = f" (version bump: {part})" if part else ""
     with BUILD_LOG.open("a", encoding="utf-8") as log:
         log.write(f"| {datetime.now():%Y-%m-%d %H:%M} | {version['major']}.{version['minor']}."
-                  f"{version['patch']} | {version['build']:04x} | {commit}{' dirty' if dirty else ''} "
+                  f"{version['patch']} | {version['build']} | {commit}{' dirty' if dirty else ''} "
                   f"| {images}{note} |\n")
 
 

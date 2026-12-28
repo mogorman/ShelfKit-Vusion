@@ -1044,7 +1044,7 @@ class App:
             return {"ok": False, "error": "no readings since the last archive: nothing to keep"}
         rssi = self.rssi_history(hex_id, since, now, max_points=self.POWER_RUN_POINTS)
         fw = self._fw_of(int(hex_id, 16), now)
-        fw_text = f"{fw['version']}-{fw['build']:04x}" if fw else None
+        fw_text = f"{fw['version']}-{fw['build']}" if fw else None
         note = (note or "").strip()[:200] or None
         stats = {**history["stats"], "count": history["count"]}
         rssi_stats = {**rssi["stats"], "count": rssi["count"]} if rssi["stats"] else None

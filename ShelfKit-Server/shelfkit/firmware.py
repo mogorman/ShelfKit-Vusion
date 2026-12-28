@@ -299,7 +299,7 @@ def build_info(image: bytes) -> dict | None:
             major, minor, patch = block[4], block[5], block[6]
             build = block[7] | (block[8] << 8)
             version = f"{major}.{minor}.{patch}"
-            return {"version": version, "build": build, "text": f"{version}-{build:04x}"}
+            return {"version": version, "build": build, "text": f"{version}-{build}"}
         start = image.find(FW_MAGIC, start + 1)
     return None
 
