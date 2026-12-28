@@ -834,18 +834,31 @@ def main() -> int:
               "460800" in hub_pane_state().get("status", "")
               and "H4" in hub.written, (hub_pane_state(), hub.written[-6:]))
         # simulate hub reset back to 115200 while server is at 460800: heartbeat recovers & re-upgrades
+        # Wait for any background heartbeat to finish
+        end = time.time() + 2
+        while time.time() < end and app.panes["hub"].hb_lock.locked():
+            time.sleep(0.05)
+        
         hub.hub_baud = 115200
         hb = app.heartbeat("hub", "reset-recovery")
         check("heartbeat recovers from hub reset to 115200 and re-negotiates 460800",
               hb.get("state") == "ok" and app.panes["hub"].worker.live_baud == 460800
               and hub.hub_baud == 460800, (hb, app.panes["hub"].worker.live_baud, hub.hub_baud))
+        
         # simulate server restart while hub is already at 460800
+        end = time.time() + 2
+        while time.time() < end and app.panes["hub"].hb_lock.locked():
+            time.sleep(0.05)
         app.panes["hub"].worker.set_baud(115200)
         hb2 = app.heartbeat("hub", "already-fast")
         check("heartbeat finds a hub already running at 460800",
               hb2.get("state") == "ok" and app.panes["hub"].worker.live_baud == 460800,
               (hb2, app.panes["hub"].worker.live_baud))
+        
         # simulate a bridge that fails at 460800: falls back cleanly to 115200
+        end = time.time() + 2
+        while time.time() < end and app.panes["hub"].hb_lock.locked():
+            time.sleep(0.05)
         hub.hub_baud = 115200
         app.panes["hub"].worker.set_baud(115200)
         hub.drop_fast = True
