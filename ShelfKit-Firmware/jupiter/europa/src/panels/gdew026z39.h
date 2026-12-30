@@ -12,6 +12,7 @@
 #define EPD_H   296     /* ... x 296 tall (rotated 296x152)  */
 #define EPD_OUT(b) (b)  /* 0 = ink, as the server sends it   */
 #define EPD_HAS_PARTIAL 1
+#define EPD_PARTIAL_PRESETS 2   /* 0 = clean, 1 = fast (more ghosting) */
 
 #endif
 
@@ -27,11 +28,16 @@
  * out, and it is NOT the one of the black/white GDEW026T0):
  *   [n, levels, tA, tB, nAB, tC, tD, nCD]   time = n * ((tA+tB)*nAB + (tC+tD)*nCD) * 6.2 ms
  * levels has 2 bits a phase, A in the top ones: 00 nothing, 01 to black, 10 to white.
- * Ours: four quick flips, then 120 frames to the new colour, 1.75 s. Of eight waveforms tried
- * it left the cleanest white and the least red in the black, also after 12 updates
- * (Documentation/partial-refresh.md). */
+ * Clean: four quick flips, then 120 frames to the new colour, 1.75 s. Of eight waveforms tried
+ * it left the cleanest white and the least red in the black, also after 12 updates.
+ * Fast: 80 frames to black, 80 back to the target, 1.0 s; faster, but the test showed
+ * clearly more ghosting after repeated updates.
+ * See Documentation/partial-refresh.md. */
 #define LUT_BYTES   8
-static const uint8_t __code part_times[LUT_BYTES] = { 1, 0, 20, 20, 4, 0, 120, 1 };
+static const uint8_t __code part_times[EPD_PARTIAL_PRESETS][LUT_BYTES] = {
+    { 1, 0, 20, 20, 4, 0, 120, 1 },     /* clean */
+    { 1, 0, 80, 80, 1, 0,   0, 0 },     /* fast */
+};
 static const uint8_t __code part_levels[5] = { 0x00, 0x00, 0x62, 0x91, 0x00 };   /* 0x20..0x24 */
 static uint8_t __xdata lut_t, lut_i;
 
@@ -54,7 +60,7 @@ static void panel_partial_luts(void)
             if (lut_i == 1)
                 epd_data(part_levels[lut_t]);
             else
-                epd_data(lut_i < LUT_BYTES ? part_times[lut_i] : 0x00);
+                epd_data(lut_i < LUT_BYTES ? part_times[epd_partial_preset][lut_i] : 0x00);
         }
     }
 }

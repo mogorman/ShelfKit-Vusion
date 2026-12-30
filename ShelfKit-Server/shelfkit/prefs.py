@@ -27,6 +27,7 @@ DEFAULTS = {
     "show_tag_port": True,    # the optional tag debug serial pane on the Hub screen
     "hub_led": True,          # the hub's green flash per tag check-in (sent as G0/G1)
     "partial_refresh": True,  # Europa: only the changed black/white pixels when that will do (partial.py)
+    "partial_fast": False,    # use the faster, more ghosting partial waveform when the tag supports it
     "redraw_days": 7,         # a tag without a refresh for this long draws its picture again (redraw.py); 0 = never
     "update_check": True,     # look for a new ShelfKit release once a day (updates.py)
     "own_only": True,         # hubs answer only our own tags (own_tags.py)
@@ -50,7 +51,7 @@ RANGES = {
     "hub_radio": (0, 6),
     "redraw_days": (0, 30),
 }
-BOOLS = ("show_tag_port", "hub_led", "own_only", "partial_refresh", "update_check")
+BOOLS = ("show_tag_port", "hub_led", "own_only", "partial_refresh", "partial_fast", "update_check")
 STRINGS = {"axsdb_path": 400}      # name -> longest value
 # Tag sizes on the shelf wall, as a fraction of one panel pixel per screen pixel. The page
 # draws them from the same names (SIZES in static/app.js).

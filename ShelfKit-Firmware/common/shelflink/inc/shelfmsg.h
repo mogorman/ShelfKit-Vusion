@@ -59,6 +59,7 @@
 #define SM_PF_RAIL_OFF      0x01    /* battery saver (SM_OP_SET_RAIL) */
 #define SM_PF_FALLBACK      0x02    /* polling on profile 0 because the stored one lost the hub */
 #define SM_PF_TAP           0x04    /* an NFC tap started this poll (else a reset or the hourly report) */
+#define SM_PF_PARTIAL_PRESET 0x08   /* takes SM_IMG_PARTIAL preset byte (see below) */
 /* Also from 1.1.0-63 (len SM_POLL_EXT4_LEN): how the battery holds up under load.
  * The extended poll is sent after a reset, on a tap and once an hour. */
 #define SM_POLL_EXT4_LEN    23
@@ -107,9 +108,16 @@
  * checksums of what it shows: when either differs it draws nothing and says SM_IMG_ST_BASE in
  * an extended poll at its next check-in, and the server sends the whole picture. On a locked
  * tag the MAC of END covers this BEGIN, as [length, frame], before the planes. Older firmware
- * ignores the extra bytes and would show plane 1 in red: never send it there. */
+ * ignores the extra bytes and would show plane 1 in red: never send it there.
+ *
+ * With SM_PF_PARTIAL_PRESET, BEGIN may instead be [BEGIN, SM_IMG_PARTIAL, crc lo, crc hi,
+ * preset]: select a named partial waveform (SM_IMG_PARTIAL_WAVE_*). Only send this form to
+ * firmware that reports the flag, because older firmware would take it for a full picture. */
 #define SM_IMG_PARTIAL      1
 #define SM_IMG_PARTIAL_LEN  4
+#define SM_IMG_PARTIAL_PRESET_LEN 5
+#define SM_IMG_PARTIAL_WAVE_CLEAN 0 /* default: clean, ~1.75 s */
+#define SM_IMG_PARTIAL_WAVE_FAST  1 /* experimental: ~1 s, more ghosting */
 
 /* EXPERIMENT, only in a build with SHELF_GREY_TEST (Documentation/plans/2026-12-27-europa-grayscale.md):
  * [BEGIN, SM_IMG_GREY, 14 bytes] drives pixels on top of the picture that is there. The two planes

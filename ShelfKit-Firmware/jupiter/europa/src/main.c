@@ -644,6 +644,9 @@ static void poll_cb(struct wtimer_desc __xdata *desc)
 #if SHELF_NFC_POLL
             | ((nfc_seen || nfc_fu) ? SM_PF_TAP : 0)
 #endif
+#ifdef EPD_HAS_PARTIAL
+            | SM_PF_PARTIAL_PRESET
+#endif
             );
         poll_payload[SM_POLL_SAG] = vdd_sag;
         poll_payload[SM_POLL_TEMP] = die_temp();

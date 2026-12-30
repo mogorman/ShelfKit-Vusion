@@ -312,6 +312,7 @@ const ui = {
   setPublicUrl: $("set-public-url"),
   setHubLed: $("set-hub-led"),
   setPartial: $("set-partial"),
+  setPartialFast: $("set-partial-fast"),
   setRedraw: $("set-redraw"),
   setOwnOnly: $("set-own-only"),
   setAxsdbState: $("set-axsdb-state"),
@@ -4446,6 +4447,7 @@ function loadSettingsForm() {
   ui.setPublicUrl.value = prefs.public_url || "";
   ui.setHubLed.checked = prefs.hub_led !== false;
   ui.setPartial.checked = prefs.partial_refresh !== false;
+  ui.setPartialFast.checked = prefs.partial_fast === true;
   ui.setRedraw.value = String(prefs.redraw_days ?? 7);
   ui.setOwnOnly.checked = prefs.own_only !== false;
   ui.setHubBand.value = prefs.hub_band || "auto";
@@ -4519,6 +4521,7 @@ function settingsFromForm() {
   out.public_url = ui.setPublicUrl.value.trim();
   out.hub_led = ui.setHubLed.checked;
   out.partial_refresh = ui.setPartial.checked;
+  out.partial_fast = ui.setPartialFast.checked;
   if (ui.setRedraw.value) out.redraw_days = Number(ui.setRedraw.value);
   out.own_only = ui.setOwnOnly.checked;
   out.hub_band = ui.setHubBand.value;

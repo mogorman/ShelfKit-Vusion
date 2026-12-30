@@ -146,7 +146,7 @@ RE_POLL_VDD = re.compile(r"\bvdd=([0-9a-fA-F]{4})\b")
 # 1.1.0-63 polls: the radio profile the tag stores and its flags (SM_PF_*)
 RE_POLL_RADIO = re.compile(r"\bradio=(\d+) pf=([0-9a-fA-F]{2})\b")
 RE_RADIO_OK = re.compile(r"^(OK radio (\d+)(?: band=(\w+))?|ERR radio|ERR busy)")
-SM_PF_RAIL_OFF, SM_PF_FALLBACK, SM_PF_TAP = 0x01, 0x02, 0x04
+SM_PF_RAIL_OFF, SM_PF_FALLBACK, SM_PF_TAP, SM_PF_PARTIAL_PRESET = 0x01, 0x02, 0x04, 0x08
 # ... and how the battery holds up (1.1.0-63 extended polls: after a reset, a tap, hourly)
 RE_POLL_LOAD = re.compile(r"\bsag=([0-9a-fA-F]{2}) temp=(-?\d+) esag=([0-9a-fA-F]{2})\b")
 RX_LOAD_A = 0.0095          # the step the receiver puts on the cell when sag= is sampled
@@ -1362,6 +1362,7 @@ class App:
                     meta["radio"] = profile
                     meta["rail_off"] = rail_off
                     meta["radio_fallback"] = bool(flags & SM_PF_FALLBACK)
+                    meta["partial_preset"] = bool(flags & SM_PF_PARTIAL_PRESET)
                 board = RE_POLL_BOARD.search(text)
                 if board:
                     meta = self.tag_meta.setdefault(addr, {"alias": None, "notes": None,

@@ -17,10 +17,15 @@ from . import hubhost
 
 BOARD = 0x11                    # Europa: the only panel with a waveform for it
 MIN_FW = (1, 2, 0, 93)          # released as 1.3.0-93; the test build on AC09 was 1.2.0-93
+MIN_FW_PRESET = (1, 3, 0, 98)   # first build with named partial waveforms (or SM_PF_PARTIAL_PRESET)
 PLANE = 152 * 296 // 8
 MAX_IN_A_ROW = 10               # then a full one: each leaves a little ghosting
 MAX_AGE_S = 24 * 3600           # the panel's datasheet wants a full refresh a day
 MAX_CHANGED = 0.30              # a mostly new picture looks better from a full refresh
+
+SM_IMG_PARTIAL = 1              # shelfmsg.h
+SM_IMG_PARTIAL_WAVE_CLEAN = 0
+SM_IMG_PARTIAL_WAVE_FAST = 1
 
 
 class Frames(list):
@@ -92,10 +97,19 @@ class PartialRefresh:
         part = list(hubhost.image_messages(old["bw"], frames.bw))
         if sum(map(len, part)) > max(app.HEAVY_BYTES, sum(map(len, frames))):
             return None                     # the air time would cost more than the panel saves
-        part[0] += bytes([1]) + crc(old["red"]).to_bytes(2, "little")
+        preset = (SM_IMG_PARTIAL_WAVE_FAST if app.prefs.get("partial_fast", False)
+                  and self._can_preset(addr) else SM_IMG_PARTIAL_WAVE_CLEAN)
+        part[0] += bytes([SM_IMG_PARTIAL]) + crc(old["red"]).to_bytes(2, "little")
+        if preset != SM_IMG_PARTIAL_WAVE_CLEAN:
+            part[0] += bytes([preset])
         app.note(key, f"# {addr:04X}: partial refresh {old['count'] + 1}/{MAX_IN_A_ROW}, "
-                      f"{100 * pixels / (PLANE * 8):.1f} % of the pixels change")
+                      f"{100 * pixels / (PLANE * 8):.1f} % of the pixels change"
+                      + (" (fast waveform)" if preset else ""))
         return part
+
+    def _can_preset(self, addr: int) -> bool:
+        meta = self.app.tag_meta.get(addr) or {}
+        return bool(meta.get("partial_preset")) or (self.app._fw_tuple(addr) or ()) >= MIN_FW_PRESET
 
     def done(self, addr: int) -> None:
         """The tag has the whole picture and is drawing it."""

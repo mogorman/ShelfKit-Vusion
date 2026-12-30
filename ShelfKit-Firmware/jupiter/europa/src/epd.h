@@ -66,6 +66,8 @@
 /* Set before epd_open(): 1 = a partial refresh, see SM_IMG_PARTIAL. Plane 0x10 then takes the
  * black/white picture on the glass and 0x13 the new one. Only with EPD_HAS_PARTIAL. */
 extern uint8_t __xdata epd_partial;
+/* Which partial waveform name (SM_IMG_PARTIAL_WAVE_* in shelfmsg.h) to use. */
+extern uint8_t __xdata epd_partial_preset;
 #ifdef SHELF_GREY_TEST
 /* With epd_partial = 2: the waveform from the message, see SM_IMG_GREY. */
 extern uint8_t __xdata epd_wave[14];

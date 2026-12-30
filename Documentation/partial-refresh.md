@@ -70,6 +70,13 @@ border floating (`0x50` = `0x17`). See `jupiter/europa/src/panels/gdew026z39.h`.
 
 Longer pushes to black pull red ink along: the black turns reddish.
 
+The server keeps both tables as named presets: `SM_IMG_PARTIAL_WAVE_CLEAN` (the default) and
+`SM_IMG_PARTIAL_WAVE_FAST` (the 1.0 s table, opt-in). A tag that supports presets says so with
+`SM_PF_PARTIAL_PRESET` in its extended poll. The server sends the preset in an extended
+`SM_IMG_PARTIAL` BEGIN (`[BEGIN, SM_IMG_PARTIAL, crc lo, crc hi, preset]`) only when the tag has
+the flag; older tags keep the original 4-byte message and the clean waveform. The fast preset is
+noticeably more ghosted, so it is off by default (`Settings > Screen updates`).
+
 ## Other panels and red
 
 - **Red on Europa**: not done. The controller has four tables to give out, so in principle they could be

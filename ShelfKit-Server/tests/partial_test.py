@@ -36,12 +36,14 @@ class Tag:
         self.known = False          # glass_ok: false after a reset
         self.status = None
         self.kinds: list[str] = []
+        self.preset = 0
 
     def take(self, frames):
         for f in map(bytes, frames):
             op = f[0]
             if op == hubhost.OP_BEGIN:
-                self.part = int.from_bytes(f[2:4], "little") if len(f) == 4 and f[1] == 1 else None
+                self.part = int.from_bytes(f[2:4], "little") if len(f) in (4, 5) and f[1] == 1 else None
+                self.preset = f[4] if len(f) == 5 and self.part is not None else 0
                 self.planes, self.file = [b"", b""], b""
             elif op == hubhost.OP_CHUNK:
                 self.planes[f[1]] += f[4:]
@@ -116,8 +118,8 @@ def run(tmp: Path) -> None:
     app._send_plain, app._send_batch = one, many
     app.tagkeys.concerns = lambda *_a: False        # locks have their own tests
 
-    def poll(img=""):
-        hub.poll(EUROPA, 0x11, FW.format(img=img))
+    def poll(img="", pf=0):
+        hub.poll(EUROPA, 0x11, FW.format(img=img).replace("pf=00", f"pf={pf:02x}"))
 
     def push(what: str, path: Path, want: str) -> None:
         app.enqueue("image", EUROPA, what, path=str(path), fit="stretch", dither="threshold")
@@ -177,6 +179,19 @@ def run(tmp: Path) -> None:
     time.sleep(0.3)
     check("a good report queues nothing", not mh.jobs(app, EUROPA, "pending"))
     push("quick again after that", p[5], "partial")
+
+    print("named partial waveforms")
+    app.prefs["partial_fast"] = True
+    push("fast is refused without the poll flag", p[1], "partial")
+    check("... and stays on the clean waveform", tag.preset == 0, tag.preset)
+    poll(" img=1/20", pf=8)
+    check("the tag reports named partial waveforms", wait_for(
+        lambda: app.tag_meta.get(EUROPA, {}).get("partial_preset") is True))
+    push("fast with the capability flag", p[2], "partial")
+    check("... sends the fast preset", tag.preset == 1, tag.preset)
+    app.prefs["partial_fast"] = False
+    push("fast switched off", p[0], "partial")
+    check("... goes back to the clean preset", tag.preset == 0, tag.preset)
 
     print("a restarted tag")
     tag.known = False

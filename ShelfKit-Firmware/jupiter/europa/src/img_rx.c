@@ -419,10 +419,16 @@ uint8_t img_rx_data(const uint8_t __xdata *payload, uint8_t len)
         if (refreshing)
             break;                      /* the panel is busy with the last image */
         epd_partial = 0;
+        epd_partial_preset = 0;
 #ifdef EPD_HAS_PARTIAL
         if (len == SM_IMG_PARTIAL_LEN && payload[1] == SM_IMG_PARTIAL) {
             epd_partial = 1;
             part_red = (uint16_t)payload[2] | ((uint16_t)payload[3] << 8);
+        } else if (len == SM_IMG_PARTIAL_PRESET_LEN && payload[1] == SM_IMG_PARTIAL) {
+            epd_partial = 1;
+            part_red = (uint16_t)payload[2] | ((uint16_t)payload[3] << 8);
+            if (payload[4] < EPD_PARTIAL_PRESETS)
+                epd_partial_preset = payload[4];
         }
 #endif
 #ifdef SHELF_GREY_TEST
