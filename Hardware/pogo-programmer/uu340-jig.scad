@@ -94,7 +94,6 @@ slat_recess_x0 = 26.6;
 slat_recess_x1 = 51.6;
 slat_recess_y0 = 21.8;
 slat_recess_y1 = 28.18;
-tail_d = 1.4;
 
 // Printed leaf springs: 0.8 mm thick, 2 mm installed preload
 
@@ -131,7 +130,6 @@ $fn = 48;
 assert(abs(slat_l - (slat_x1 - slat_x0)) < 1e-6, "slat_l mismatch");
 assert(abs(slat_w - (slat_y1 - slat_y0)) < 1e-6, "slat_w mismatch");
 assert(pin_ch > pin_d && pin_ch <= pin_d + 0.10, "pin channel diameter");
-assert(tail_d < 2.0, "adjacent 2 mm pitch tail holes touch");
 assert(y_pocket_x0 < y_x0 && y_pocket_x1 > y_x1, "Y pocket X clearance missing");
 assert(slat_recess_x0 < slat_x0 && slat_recess_x1 > slat_x1, "slat recess X clearance missing");
 assert(slat_recess_y0 < slat_y0 && slat_recess_y1 > slat_y1, "slat recess Y clearance missing");
@@ -332,10 +330,9 @@ module y_carriage() {
       cube([slat_recess_x1 - slat_recess_x0,
             slat_recess_y1 - slat_recess_y0, 2]);
 
-    // pin tail holes
-    for (s = signals)
-      translate([s[0], s[1], y_z0 - 1])
-        cylinder(h = (y_z1 - y_z0) + 2, d = tail_d);
+    // central tail / wire opening under the slat stack
+    translate([30, 22, y_z0 - 1])
+      cube([18, 6, (y_z1 - y_z0) + 2]);
 
   }
 }
