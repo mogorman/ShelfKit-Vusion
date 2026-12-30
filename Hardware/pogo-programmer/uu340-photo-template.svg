@@ -27,6 +27,7 @@
   <text x="150" y="31.2" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">100 mm</text>
 
   <text x="93.05" y="45.5" font-family="Arial, Helvetica, sans-serif" font-size="2.9" text-anchor="middle" fill="#000000">UU340 PCB 76.1 x 36.6 mm</text>
+  <text x="100" y="37.5" font-family="Arial, Helvetica, sans-serif" font-size="2.3" text-anchor="middle" fill="#000000">FIDUCIALS: 10 mm dot grid around PCB; black square = PCB (-5, -5) mm</text>
 
   <rect x="45" y="49.6" width="95" height="55" fill="url(#grid5)" stroke="none"/>
 
@@ -35,15 +36,30 @@
     <path d="M 45 54.6 H 140 M 45 64.6 H 140 M 45 74.6 H 140 M 45 84.6 H 140 M 45 94.6 H 140 M 45 104.6 H 140"/>
   </g>
 
+  <g fill="#ffffff" stroke="none">
+    <circle cx="50" cy="99.6" r="1.5"/>
+    <circle cx="60" cy="99.6" r="1.3"/><circle cx="70" cy="99.6" r="1.3"/><circle cx="80" cy="99.6" r="1.3"/><circle cx="90" cy="99.6" r="1.3"/><circle cx="100" cy="99.6" r="1.3"/><circle cx="110" cy="99.6" r="1.3"/><circle cx="120" cy="99.6" r="1.3"/><circle cx="130" cy="99.6" r="1.3"/><circle cx="136.1" cy="99.6" r="1.3"/>
+    <circle cx="50" cy="53.0" r="1.3"/><circle cx="60" cy="53.0" r="1.3"/><circle cx="70" cy="53.0" r="1.3"/><circle cx="80" cy="53.0" r="1.3"/><circle cx="90" cy="53.0" r="1.3"/><circle cx="100" cy="53.0" r="1.3"/><circle cx="110" cy="53.0" r="1.3"/><circle cx="120" cy="53.0" r="1.3"/><circle cx="130" cy="53.0" r="1.3"/><circle cx="136.1" cy="53.0" r="1.3"/>
+    <circle cx="50" cy="89.6" r="1.3"/><circle cx="50" cy="79.6" r="1.3"/><circle cx="50" cy="69.6" r="1.3"/><circle cx="50" cy="59.6" r="1.3"/>
+    <circle cx="136.1" cy="89.6" r="1.3"/><circle cx="136.1" cy="79.6" r="1.3"/><circle cx="136.1" cy="69.6" r="1.3"/><circle cx="136.1" cy="59.6" r="1.3"/>
+  </g>
+  <g fill="#000000" stroke="none">
+    <rect x="49.1" y="98.7" width="1.8" height="1.8"/>
+    <circle cx="60" cy="99.6" r="0.75"/><circle cx="70" cy="99.6" r="0.75"/><circle cx="80" cy="99.6" r="0.75"/><circle cx="90" cy="99.6" r="0.75"/><circle cx="100" cy="99.6" r="0.75"/><circle cx="110" cy="99.6" r="0.75"/><circle cx="120" cy="99.6" r="0.75"/><circle cx="130" cy="99.6" r="0.75"/><circle cx="136.1" cy="99.6" r="0.75"/>
+    <circle cx="50" cy="53.0" r="0.75"/><circle cx="60" cy="53.0" r="0.75"/><circle cx="70" cy="53.0" r="0.75"/><circle cx="80" cy="53.0" r="0.75"/><circle cx="90" cy="53.0" r="0.75"/><circle cx="100" cy="53.0" r="0.75"/><circle cx="110" cy="53.0" r="0.75"/><circle cx="120" cy="53.0" r="0.75"/><circle cx="130" cy="53.0" r="0.75"/><circle cx="136.1" cy="53.0" r="0.75"/>
+    <circle cx="50" cy="89.6" r="0.75"/><circle cx="50" cy="79.6" r="0.75"/><circle cx="50" cy="69.6" r="0.75"/><circle cx="50" cy="59.6" r="0.75"/>
+    <circle cx="136.1" cy="89.6" r="0.75"/><circle cx="136.1" cy="79.6" r="0.75"/><circle cx="136.1" cy="69.6" r="0.75"/><circle cx="136.1" cy="59.6" r="0.75"/>
+  </g>
+
   <g font-family="Arial, Helvetica, sans-serif" font-size="2.5" text-anchor="middle" fill="#000000" stroke="#ffffff" stroke-width="0.8" paint-order="stroke">
-    <text x="55" y="102.2">0</text>
-    <text x="65" y="102.2">10</text>
-    <text x="75" y="102.2">20</text>
-    <text x="85" y="102.2">30</text>
-    <text x="95" y="102.2">40</text>
-    <text x="105" y="102.2">50</text>
-    <text x="115" y="102.2">60</text>
-    <text x="125" y="102.2">70</text>
+    <text x="55" y="103.5">0</text>
+    <text x="65" y="103.5">10</text>
+    <text x="75" y="103.5">20</text>
+    <text x="85" y="103.5">30</text>
+    <text x="95" y="103.5">40</text>
+    <text x="105" y="103.5">50</text>
+    <text x="115" y="103.5">60</text>
+    <text x="125" y="103.5">70</text>
   </g>
   <g font-family="Arial, Helvetica, sans-serif" font-size="2.5" text-anchor="end" fill="#000000" stroke="#ffffff" stroke-width="0.8" paint-order="stroke">
     <text x="43" y="95.5">0</text>
@@ -72,9 +88,10 @@
   <text x="91" y="109.1" font-family="Arial, Helvetica, sans-serif" font-size="3.2" fill="#000000">X</text>
   <text x="34" y="62.5" font-family="Arial, Helvetica, sans-serif" font-size="3.2" text-anchor="middle" fill="#000000">Y</text>
 
-  <text x="55" y="114" font-family="Arial, Helvetica, sans-serif" font-size="2.7" font-weight="bold" fill="#000000">PHOTO NOTES</text>
-  <text x="55" y="118.7" font-family="Arial, Helvetica, sans-serif" font-size="2.6" fill="#000000">1. Place the PCB on the black outline, edges aligned.</text>
-  <text x="55" y="123.2" font-family="Arial, Helvetica, sans-serif" font-size="2.6" fill="#000000">2. Screen side up: photograph straight down, original resolution.</text>
-  <text x="55" y="127.7" font-family="Arial, Helvetica, sans-serif" font-size="2.6" fill="#000000">3. Flip the board top-to-bottom (same short end at LEFT): photograph the pad side.</text>
-  <text x="55" y="132.2" font-family="Arial, Helvetica, sans-serif" font-size="2.6" fill="#000000">4. Add one side/oblique photo with a ruler for component and FPC heights.</text>
+  <text x="55" y="113.2" font-family="Arial, Helvetica, sans-serif" font-size="2.6" font-weight="bold" fill="#000000">PHOTO NOTES</text>
+  <text x="55" y="117.4" font-family="Arial, Helvetica, sans-serif" font-size="2.5" fill="#000000">1. Place the PCB on the black outline, edges aligned; do not cover the fiducial dots.</text>
+  <text x="55" y="121.6" font-family="Arial, Helvetica, sans-serif" font-size="2.5" fill="#000000">2. Screen side up: photograph from above, original resolution.</text>
+  <text x="55" y="125.8" font-family="Arial, Helvetica, sans-serif" font-size="2.5" fill="#000000">3. Flip the board top-to-bottom (same short end at LEFT): photograph the pad side.</text>
+  <text x="55" y="130.0" font-family="Arial, Helvetica, sans-serif" font-size="2.5" fill="#000000">4. No side photo needed: component heights get open clearance.</text>
+  <text x="55" y="134.2" font-family="Arial, Helvetica, sans-serif" font-size="2.5" fill="#000000">5. Any mild camera tilt is OK: the fiducial dots correct perspective in software.</text>
 </svg>
