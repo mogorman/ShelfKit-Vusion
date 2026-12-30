@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="150mm" viewBox="0 0 200 150" version="1.1">
+  <title>UU340 PCB reference</title>
+  <desc>Print at 100% / actual size on A4 or Letter. Compare the outline, notch, locator holes and pad centres against the real UU340 PCB.</desc>
+
+  <defs>
+    <pattern id="grid5" width="5" height="5" patternUnits="userSpaceOnUse" x="55" y="94.6">
+      <path d="M 0 0 L 0 5 M 0 0 L 5 0" fill="none" stroke="#b8b8b8" stroke-width="0.1"/>
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="200" height="150" fill="#ffffff"/>
+
+  <text x="100" y="11.5" font-family="Arial, Helvetica, sans-serif" font-size="4.2" font-weight="bold" text-anchor="middle" fill="#000000">UU340 PCB REFERENCE (PAD SIDE UP)</text>
+  <text x="100" y="16.5" font-family="Arial, Helvetica, sans-serif" font-size="2.5" text-anchor="middle" fill="#000000">Print at 100% / actual size - do NOT fit to page - verify the 100 mm bar</text>
+
+  <text x="100" y="21.0" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">SCALE CHECK: 100 mm</text>
+  <rect x="50" y="22.5" width="100" height="1.6" fill="#ffffff" stroke="#000000" stroke-width="0.25"/>
+  <rect x="50" y="22.5" width="10" height="1.6" fill="#000000"/>
+  <rect x="70" y="22.5" width="10" height="1.6" fill="#000000"/>
+  <rect x="90" y="22.5" width="10" height="1.6" fill="#000000"/>
+  <rect x="110" y="22.5" width="10" height="1.6" fill="#000000"/>
+  <rect x="130" y="22.5" width="10" height="1.6" fill="#000000"/>
+  <text x="50" y="27.7" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">0</text>
+  <text x="100" y="27.7" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">50</text>
+  <text x="150" y="27.7" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">100 mm</text>
+
+  <text x="100" y="36.0" font-family="Arial, Helvetica, sans-serif" font-size="2.4" text-anchor="middle" fill="#000000">Dashed grey = panel on opposite side (71.82 x 36.3, inset 1.35 from left)</text>
+  <text x="93.05" y="43.5" font-family="Arial, Helvetica, sans-serif" font-size="2.9" text-anchor="middle" fill="#000000">UU340 PCB 76.1 x 36.6 mm - pad/component side up</text>
+
+  <rect x="45" y="49.6" width="95" height="55" fill="url(#grid5)" stroke="none"/>
+
+  <g fill="none" stroke="#8c8c8c" stroke-width="0.18">
+    <path d="M 45 49.6 V 104.6 M 55 49.6 V 104.6 M 65 49.6 V 104.6 M 75 49.6 V 104.6 M 85 49.6 V 104.6 M 95 49.6 V 104.6 M 105 49.6 V 104.6 M 115 49.6 V 104.6 M 125 49.6 V 104.6 M 135 49.6 V 104.6"/>
+    <path d="M 45 54.6 H 140 M 45 64.6 H 140 M 45 74.6 H 140 M 45 84.6 H 140 M 45 94.6 H 140 M 45 104.6 H 140"/>
+  </g>
+
+  <g font-family="Arial, Helvetica, sans-serif" font-size="2.5" text-anchor="middle" fill="#000000" stroke="#ffffff" stroke-width="0.8" paint-order="stroke">
+    <text x="55" y="103.5">0</text>
+    <text x="65" y="103.5">10</text>
+    <text x="75" y="103.5">20</text>
+    <text x="85" y="103.5">30</text>
+    <text x="95" y="103.5">40</text>
+    <text x="105" y="103.5">50</text>
+    <text x="115" y="103.5">60</text>
+    <text x="125" y="103.5">70</text>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="2.5" text-anchor="end" fill="#000000" stroke="#ffffff" stroke-width="0.8" paint-order="stroke">
+    <text x="43" y="95.5">0</text>
+    <text x="43" y="85.5">10</text>
+    <text x="43" y="75.5">20</text>
+    <text x="43" y="65.5">30</text>
+    <text x="43" y="55.5">40</text>
+  </g>
+
+  <path d="M 55 60 A 2 2 0 0 1 57 58 L 129.1 58 A 2 2 0 0 1 131.1 60 L 131.1 92.6 A 2 2 0 0 1 129.1 94.6 L 57 94.6 A 2 2 0 0 1 55 92.6 L 55 86.6 L 55.9 86.6 L 55.9 61.8 L 55 61.8 Z" fill="none" stroke="#000000" stroke-width="0.35"/>
+  <circle cx="55" cy="94.6" r="0.7" fill="#000000"/>
+
+  <rect x="56.35" y="58.15" width="71.82" height="36.3" rx="1" ry="1" fill="none" stroke="#666666" stroke-width="0.25" stroke-dasharray="2 1.5"/>
+
+  <g fill="none" stroke="#000000" stroke-width="0.22">
+    <circle cx="87.50" cy="81.00" r="0.6"/>
+    <circle cx="89.50" cy="81.00" r="0.6"/>
+    <circle cx="96.75" cy="81.00" r="0.6"/>
+    <circle cx="98.75" cy="81.00" r="0.6"/>
+    <circle cx="100.75" cy="81.00" r="0.6"/>
+    <circle cx="87.50" cy="82.98" r="0.6"/>
+    <circle cx="89.50" cy="82.98" r="0.6"/>
+    <circle cx="96.75" cy="82.98" r="0.6"/>
+    <circle cx="98.75" cy="82.98" r="0.6"/>
+    <circle cx="100.75" cy="82.98" r="0.6"/>
+    <circle cx="87.50" cy="84.98" r="0.6"/>
+    <circle cx="89.50" cy="84.98" r="0.6"/>
+    <circle cx="96.75" cy="84.98" r="0.6"/>
+    <circle cx="98.75" cy="84.98" r="0.6"/>
+    <circle cx="100.75" cy="84.98" r="0.6"/>
+  </g>
+
+  <g fill="none" stroke="#000000" stroke-width="0.25">
+    <circle cx="93.15" cy="81.00" r="0.9"/>
+    <path d="M 91.55 81.00 H 94.75 M 93.15 79.40 V 82.60"/>
+    <circle cx="93.15" cy="84.55" r="0.9"/>
+    <path d="M 91.55 84.55 H 94.75 M 93.15 82.95 V 86.15"/>
+  </g>
+
+  <g fill="none" stroke="#000000" stroke-width="0.3">
+    <path d="M 55 108.2 H 86"/>
+    <path d="M 34 94.6 V 68"/>
+  </g>
+  <polygon points="89,108.2 84.5,106.4 84.5,110.0" fill="#000000"/>
+  <polygon points="34,65 32.2,69.5 35.8,69.5" fill="#000000"/>
+  <text x="91" y="109.1" font-family="Arial, Helvetica, sans-serif" font-size="3.2" fill="#000000">X</text>
+  <text x="34" y="62.5" font-family="Arial, Helvetica, sans-serif" font-size="3.2" text-anchor="middle" fill="#000000">Y</text>
+
+  <text x="55" y="113.5" font-family="Arial, Helvetica, sans-serif" font-size="2.7" font-weight="bold" fill="#000000">REFERENCE NOTES</text>
+  <text x="55" y="118.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">1. Outline 76.1 x 36.6, r2; left notch 0.9 mm deep, y = 8.0..32.8 mm.</text>
+  <text x="55" y="122.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">2. Locator holes 1.8 mm at (38.15, 13.60) and (38.15, 10.05).</text>
+  <text x="55" y="126.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">3. Pad centres 1.2 mm: left cols 32.50, 34.50; right cols 41.75, 43.75, 45.75;</text>
+  <text x="55" y="130.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">    rows 13.60, 11.62, 9.62 (from PCB lower-left, pad side up).</text>
+  <text x="55" y="134.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">4. Panel ref (dashed, other side): 71.82 x 36.3, inset 1.35 mm from left, centred in Y.</text>
+  <text x="55" y="138.0" font-family="Arial, Helvetica, sans-serif" font-size="2.45" fill="#000000">5. Check outline, notch, locator holes and pad centres against the real PCB.</text>
+</svg>
