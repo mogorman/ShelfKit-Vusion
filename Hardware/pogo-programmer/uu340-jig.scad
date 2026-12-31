@@ -51,20 +51,21 @@ margin  = 12.0;
 wall    = 6.0;
 outer_l = pcb_l + 2*margin;   // 100.1
 outer_w = pcb_w + 2*margin;   // 60.6
-pcb_clear = 0.25;
+pcb_clear = 0.40;   // per side at pocket floor
+pocket_flare = 1.025; // tapered lead-in at pocket top
 
 // Pin / slat geometry
 pin_d      = 0.68;
 pin_len    = 16.55;
 pin_tip    = 1.0;       // rest tip above PCB underside; compressed to 0
 pin_ch     = 0.72;
-slat_l     = 24.6;
+slat_l     = 27.0;
 slat_w     = 5.98;
 slat_z0    = -10.0;
 slat_z1    = -4.0;
 slat_t     = slat_z1 - slat_z0;
-slat_x0    = 26.8;
-slat_x1    = 51.4;
+slat_x0    = 25.6;
+slat_x1    = 52.6;
 slat_y0    = 22.0;
 slat_y1    = 27.98;
 row_ys     = [23.0, 24.98, 26.98];
@@ -72,6 +73,8 @@ clamp_xs   = [29.8, 48.4];
 clamp_z    = -6.0;
 clamp_d    = 3.4;
 clamp_pilot = 2.7;
+clamp_jaw_x0 = 24.8;
+clamp_jaw_l  = 28.4;
 
 // Carriages
 x_z0 = -15.0;
@@ -90,15 +93,15 @@ y_pocket_x0 = 23.85;
 y_pocket_x1 = 54.15;
 y_pocket_y0 = 12.0;
 y_pocket_y1 = 34.0;
-slat_recess_x0 = 26.6;
-slat_recess_x1 = 51.6;
+slat_recess_x0 = 25.4;
+slat_recess_x1 = 52.8;
 slat_recess_y0 = 21.8;
 slat_recess_y1 = 28.18;
 
-// Printed leaf springs: 0.8 mm thick, 2 mm installed preload
+// Printed leaf springs: 1.0 mm thick, 2 mm installed preload
 
 // Screw positions / pilot sizes
-corner_xy = [[-9.0, -9.0], [85.1, -9.0], [-9.0, 45.6], [85.1, 45.6]];
+corner_xy = [[-6.0, -6.0], [82.1, -6.0], [-6.0, 42.6], [82.1, 42.6]];
 frame_screw_clear = 3.4;
 frame_screw_cb    = 5.8;
 frame_screw_cb_d  = 3.0;
@@ -159,8 +162,9 @@ module pcb_outline_2d() {
 }
 
 module corner_pads_2d() {
-  for (p = [[0, 0], [pcb_l - 5, 0], [0, pcb_w - 4], [pcb_l - 5, pcb_w - 4]])
-    translate(p) square([5, 4]);
+  // extend 3 mm into the frame rim so the pads are solidly unioned
+  for (p = [[-3, -3], [pcb_l - 5, -3], [-3, pcb_w - 4], [pcb_l - 5, pcb_w - 4]])
+    translate(p) square([8, 7]);
 }
 
 module frame() {
@@ -168,9 +172,11 @@ module frame() {
     translate([-margin, -margin, -5])
       cube([outer_l, outer_w, 7]);
 
-    // top drop-in pocket
-    linear_extrude(height = 3)
-      pcb_cavity_2d(pcb_clear);
+    // top drop-in pocket, flared toward the mouth
+    translate([pcb_l/2, pcb_w/2, 0])
+      linear_extrude(height = 3, scale = pocket_flare)
+        translate([-pcb_l/2, -pcb_w/2, 0])
+          pcb_cavity_2d(pcb_clear);
 
     // open underside except four corner support pads
     translate([0, 0, -6])
@@ -188,7 +194,7 @@ module frame() {
   }
 }
 
-module base_shape() {
+module base_body() {
   difference() {
     translate([-margin, -margin, -17])
       cube([outer_l, outer_w, 12]);
@@ -200,6 +206,28 @@ module base_shape() {
     // pin tail / wire opening
     translate([27, 18, -18]) cube([24, 14, 4]);
 
+    // Y push screw slot in back wall
+    translate([y_screw_x - y_base_slot_w/2, 42.1, y_screw_z - y_base_slot_h/2])
+      cube([y_base_slot_w, 7, y_base_slot_h]);
+  }
+}
+
+module base() {
+  difference() {
+    union() {
+      base_body();
+
+      // corner bosses around the frame screws
+      for (p = corner_xy)
+        translate([p[0], p[1], -17]) cylinder(h = 12, d = 8);
+
+      // X carriage guide rails
+      translate([-margin + wall, 7.0, -15])
+        cube([outer_l - 2*wall, 2.75, 2]);
+      translate([-margin + wall, 40.25, -15])
+        cube([outer_l - 2*wall, 2.35, 2]);
+    }
+
     // frame -> base pilots
     for (p = corner_xy)
       translate([p[0], p[1], -15.1])
@@ -208,21 +236,6 @@ module base_shape() {
     // X push screw pilot in right wall
     translate([81.5, x_screw_y, x_screw_z]) rotate([0, 90, 0])
       cylinder(h = 7.2, d = x_pilot_d);
-
-    // Y push screw slot in back wall
-    translate([y_screw_x - y_base_slot_w/2, 42.1, y_screw_z - y_base_slot_h/2])
-      cube([y_base_slot_w, 7, y_base_slot_h]);
-  }
-}
-
-module base() {
-  union() {
-    base_shape();
-    // X carriage guide rails
-    translate([-margin + wall, 7.0, -15])
-      cube([outer_l - 2*wall, 2.75, 2]);
-    translate([-margin + wall, 40.25, -15])
-      cube([outer_l - 2*wall, 2.35, 2]);
   }
 }
 
@@ -251,7 +264,7 @@ module slat4() { slat_plate(26.98, 27.98); }
 
 module slat_clamp_front() {
   difference() {
-    translate([26.2, 20.3, -9]) cube([25.8, 1.5, 5]);
+    translate([clamp_jaw_x0, 20.3, -9]) cube([clamp_jaw_l, 1.5, 5]);
     for (cx = clamp_xs)
       translate([cx, 19.8, clamp_z]) rotate([-90, 0, 0])
         cylinder(h = 2.5, d = clamp_d);
@@ -260,7 +273,7 @@ module slat_clamp_front() {
 
 module slat_clamp_back() {
   difference() {
-    translate([26.2, 28.18, -9]) cube([25.8, 3.82, 5]);
+    translate([clamp_jaw_x0, 28.18, -9]) cube([clamp_jaw_l, 3.82, 5]);
     for (cx = clamp_xs)
       translate([cx, 27.7, clamp_z]) rotate([-90, 0, 0])
         cylinder(h = 5.0, d = clamp_pilot);
@@ -269,14 +282,14 @@ module slat_clamp_back() {
 
 // X return leaf: root at x=-2, rest pad to x=-8, preloaded 2 mm by wall at x=-6
 module x_leaf_2d() {
-  translate([-8.0, 17.8]) square([4.8, 1.6]);          // contact nub
-  translate([-3.2, 17.0]) square([2.4, 3.2]);          // free pad
-  translate([-2.4, 18.0]) square([0.8, 14.0]);         // leaf
-  translate([-2.4, 31.0]) square([5.4, 2.0]);          // root neck into carriage
+  translate([-8.0, 16.0]) square([5.6, 1.6]);          // contact nub
+  translate([-3.2, 15.2]) square([2.4, 3.2]);          // free pad
+  translate([-2.5, 16.0]) square([1.0, 16.0]);         // leaf
+  translate([-2.5, 31.0]) square([5.5, 2.0]);          // root neck into carriage
 }
 
 module x_spring() {
-  translate([0, 0, -14.5])
+  translate([0, 0, x_z0])
     linear_extrude(height = 4.0)
       x_leaf_2d();
 }
@@ -306,14 +319,14 @@ module x_carriage() {
 // Y return leaf: root at y=15, rest pad to y=10, preloaded 2 mm by wall at y=12
 module y_leaf_2d() {
   translate([30.6, 10.0]) square([1.8, 4.8]);          // contact nub
-  translate([29.8, 13.8]) square([3.4, 2.4]);          // free pad
-  translate([31.5, 14.6]) square([15.0, 0.8]);         // leaf
-  translate([45.5, 14.6]) square([3.0, 5.4]);          // root neck into carriage
+  translate([28.8, 13.4]) square([3.4, 3.2]);          // free pad
+  translate([30.5, 14.5]) square([17.0, 1.0]);         // leaf
+  translate([46.5, 14.5]) square([3.0, 5.5]);          // root neck into carriage
 }
 
 module y_spring() {
-  translate([0, 0, -12.7])
-    linear_extrude(height = 3.4)
+  translate([0, 0, y_z0])
+    linear_extrude(height = 3.8)
       y_leaf_2d();
 }
 
