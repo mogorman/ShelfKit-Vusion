@@ -33,8 +33,16 @@ cell_d     = 24.5;
 cell_t     = 5.0;
 cell_lift  = 1.1;     // PCB clips hold the cell this far off the PCB
 cell_clear = 0.3;     // cell to inside of back cover
+cell_fit_clear = 0.20; // radial clearance in back-cover pocket
+cell_pocket_ring_t = 1.4;
+cell_pocket_h = 4.2;  // pocket ring height off the back plate
+cell_seat_h = cell_clear - 0.05;  // rear support pad under the cell
+cell_seat_d = cell_d - 0.8;
 cell_x_rel = 18.3;    // cell centre from PCB left edge
-cell_y_rel = 25.2;    // cell centre from PCB bottom edge
+cell_slot  = 0;       // 0 = lower PCB spot, 1 = upper PCB spot
+// Two PCB cell centres, measured from the FPC/bottom edge of the PCB:
+// 25.2 and 50.9 mm (25.7 mm apart), both centred across the 36.6 mm width.
+cell_y_rel = (cell_slot == 0) ? 25.2 : pcb_h - 25.2;
 
 // PCB placement in the body
 pcb_x0     = (W - pcb_w)/2;
@@ -150,6 +158,11 @@ assert(panel_x0 > win_x0 && panel_x1 < win_x0 + win_w, "panel X window");
 assert(panel_y0 > win_y0 && panel_y1 < win_y0 + win_h, "panel Y window");
 assert(cell_cx - cell_d/2 > pcb_x0, "cell overhangs PCB left");
 assert(cell_cx + cell_d/2 < pcb_x0 + pcb_w, "cell overhangs PCB right");
+assert(cell_slot == 0 || cell_slot == 1, "cell_slot must be 0 or 1");
+assert(cell_cx - cell_d/2 - cell_fit_clear - cell_pocket_ring_t > wall,
+       "cell pocket hits left wall");
+assert(cell_cx + cell_d/2 + cell_fit_clear + cell_pocket_ring_t < W - wall,
+       "cell pocket hits right wall");
 assert(notch_x0 > pcb_x0 && notch_x1 < pcb_x0 + pcb_w, "notch position");
 assert(pcb_x0 + pcb_w < plug_x1 - ring_t, "PCB hits back ring");
 assert(pcb_y0 + pcb_h < cav_y1, "PCB hits cavity top");
@@ -334,6 +347,20 @@ module press_pads() {
     cube([2.4, panel_y0 - window_clear - (pcb_y0 + 0.15), h]);
 }
 
+module cell_pocket() {
+  z = back_t - 0.1;
+  inner_d = cell_d + 2*cell_fit_clear;
+  outer_d = inner_d + 2*cell_pocket_ring_t;
+  difference() {
+    translate([cell_cx, cell_cy, z])
+      cylinder(h = cell_pocket_h + 0.1, d = outer_d, $fn = 64);
+    translate([cell_cx, cell_cy, z - 0.1])
+      cylinder(h = cell_pocket_h + 0.3, d = inner_d, $fn = 64);
+  }
+  translate([cell_cx, cell_cy, z])
+    cylinder(h = cell_seat_h + 0.1, d = cell_seat_d, $fn = 64);
+}
+
 module back_cover() {
   difference() {
     union() {
@@ -341,6 +368,7 @@ module back_cover() {
       plug_ring();
       snap_tabs();
       press_pads();
+      cell_pocket();
     }
     translate([0, 0, -1])
       linear_extrude(height = back_t + 2) slot_2d();
