@@ -61,7 +61,7 @@ pin_tip    = 1.0;       // rest tip above PCB underside; compressed to 0
 pin_ch     = 0.72;
 slat_l     = 27.0;
 slat_w     = 5.98;
-slat_z0    = -10.0;
+slat_z0    = -11.0;
 slat_z1    = -4.0;
 slat_t     = slat_z1 - slat_z0;
 slat_x0    = 25.6;
@@ -70,11 +70,11 @@ slat_y0    = 22.0;
 slat_y1    = 27.98;
 row_ys     = [23.0, 24.98, 26.98];
 clamp_xs   = [29.8, 48.4];
-clamp_z    = -6.0;
+clamp_z    = -7.5;
 clamp_d    = 3.4;
 clamp_pilot = 2.7;
-clamp_jaw_x0 = 24.8;
-clamp_jaw_l  = 28.4;
+clamp_jaw_x0 = 25.6;
+clamp_jaw_l  = 27.0;
 
 // Carriages
 x_z0 = -15.0;
@@ -88,7 +88,7 @@ y_z1 = -9.0;
 y_x0 = 24.0;
 y_x1 = 54.0;
 y_y0 = 19.0;
-y_y1 = 31.0;
+y_y1 = 32.0;
 y_pocket_x0 = 23.85;
 y_pocket_x1 = 54.15;
 y_pocket_y0 = 12.0;
@@ -264,7 +264,7 @@ module slat4() { slat_plate(26.98, 27.98); }
 
 module slat_clamp_front() {
   difference() {
-    translate([clamp_jaw_x0, 20.3, -9]) cube([clamp_jaw_l, 1.5, 5]);
+    translate([clamp_jaw_x0, 20.3, slat_z0]) cube([clamp_jaw_l, 1.5, slat_t]);
     for (cx = clamp_xs)
       translate([cx, 19.8, clamp_z]) rotate([-90, 0, 0])
         cylinder(h = 2.5, d = clamp_d);
@@ -273,7 +273,7 @@ module slat_clamp_front() {
 
 module slat_clamp_back() {
   difference() {
-    translate([clamp_jaw_x0, 28.18, -9]) cube([clamp_jaw_l, 3.82, 5]);
+    translate([clamp_jaw_x0, 28.18, slat_z0]) cube([clamp_jaw_l, 3.82, slat_t]);
     for (cx = clamp_xs)
       translate([cx, 27.7, clamp_z]) rotate([-90, 0, 0])
         cylinder(h = 5.0, d = clamp_pilot);
@@ -338,10 +338,10 @@ module y_carriage() {
       y_spring();
     }
 
-    // slat recess: 1 mm deep, 0.2 mm side clearance
-    translate([slat_recess_x0, slat_recess_y0, -10])
+    // stack pocket: slats and clamp jaws sit 2 mm deep, 0.2 mm side clearance
+    translate([slat_recess_x0, 20.2, slat_z0])
       cube([slat_recess_x1 - slat_recess_x0,
-            slat_recess_y1 - slat_recess_y0, 2]);
+            11.8, 3]);
 
     // central tail / wire opening under the slat stack
     translate([30, 22, y_z0 - 1])
@@ -389,12 +389,12 @@ module selected() {
   else if (part == "base") translate([0, 0, 17]) base();
   else if (part == "x_carriage") translate([0, 0, 15]) x_carriage();
   else if (part == "y_carriage") translate([0, 0, 13]) y_carriage();
-  else if (part == "slat1") translate([0, 0, 10]) slat1();
-  else if (part == "slat2") translate([0, 0, 10]) slat2();
-  else if (part == "slat3") translate([0, 0, 10]) slat3();
-  else if (part == "slat4") translate([0, 0, 10]) slat4();
-  else if (part == "slat_clamp_front") translate([0, 0, 9]) slat_clamp_front();
-  else if (part == "slat_clamp_back") translate([0, 0, 9]) slat_clamp_back();
+  else if (part == "slat1") translate([0, 0, 11]) slat1();
+  else if (part == "slat2") translate([0, 0, 11]) slat2();
+  else if (part == "slat3") translate([0, 0, 11]) slat3();
+  else if (part == "slat4") translate([0, 0, 11]) slat4();
+  else if (part == "slat_clamp_front") translate([0, 0, 11]) slat_clamp_front();
+  else if (part == "slat_clamp_back") translate([0, 0, 11]) slat_clamp_back();
 }
 
 selected();
