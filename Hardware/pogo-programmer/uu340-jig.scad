@@ -98,7 +98,7 @@ slat_recess_x1 = 53.9;
 slat_recess_y0 = 21.8;
 slat_recess_y1 = 28.18;
 
-// Printed leaf springs: 1.0 mm thick, 2 mm installed preload
+// Printed leaf springs: 1.2 mm thick (3 perimeters), 2 mm installed preload
 
 // Screw positions / pilot sizes
 corner_xy = [[-6.0, -6.0], [82.1, -6.0], [-6.0, 42.6], [82.1, 42.6]];
@@ -284,8 +284,8 @@ module slat_clamp_back() {
 module x_leaf_2d() {
   translate([-8.0, 16.0]) square([5.6, 1.6]);          // contact nub
   translate([-3.2, 15.2]) square([2.4, 3.2]);          // free pad
-  translate([-2.5, 16.0]) square([1.0, 16.0]);         // leaf
-  translate([-2.5, 31.0]) square([5.5, 2.0]);          // root neck into carriage
+  translate([-2.6, 16.0]) square([1.2, 16.0]);         // leaf
+  translate([-2.6, 31.0]) square([5.6, 2.0]);          // root neck into carriage
 }
 
 module x_spring() {
@@ -320,8 +320,8 @@ module x_carriage() {
 module y_leaf_2d() {
   translate([30.6, 10.0]) square([1.8, 4.8]);          // contact nub
   translate([28.8, 13.4]) square([3.4, 3.2]);          // free pad
-  translate([30.5, 14.5]) square([17.0, 1.0]);         // leaf
-  translate([46.5, 14.5]) square([3.0, 5.5]);          // root neck into carriage
+  translate([30.5, 14.4]) square([17.0, 1.2]);         // leaf
+  translate([46.5, 14.4]) square([3.0, 5.6]);          // root neck into carriage
 }
 
 module y_spring() {
