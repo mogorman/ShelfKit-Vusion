@@ -8,7 +8,7 @@
 //
 // Hardware (fully threaded):
 
-//   4x M3x12 pan/socket screws   frame -> base
+//   4x M3x20 pan/socket screws   frame + base -> bottom plate
 //   2x M3x12                     slat clamp jaws (self-tap into back jaw)
 //   1x M3x12                     X push screw (self-tap into base wall)
 //   1x M3x20                     Y push screw (self-tap into X carriage)
@@ -54,6 +54,12 @@ outer_w = pcb_w + 2*margin;   // 60.6
 pcb_clear = 0.40;   // per side at pocket floor
 pocket_flare = 1.025; // tapered lead-in at pocket top
 
+// Finger relief through the front long side. X span matches the base's
+// 24 mm tail/wire opening so it sits along the same part of the long side.
+finger_x0 = 27.0;
+finger_x1 = 51.0;
+finger_y1 = 2.0;    // reaches 2 mm under the tag edge
+
 // Pin / slat geometry
 pin_d      = 0.68;
 pin_len    = 16.55;
@@ -98,6 +104,18 @@ slat_recess_x1 = 53.9;
 slat_recess_y0 = 21.8;
 slat_recess_y1 = 28.18;
 
+// Bottom plate
+plate_t = 4.0;
+plate_z0 = -21.0;
+plate_screw_pilot = 2.7;
+// Slot under the 9-pin grid for the female DuPont connector bodies (adjust
+// to suit the connector housings); locked in by the 4 mm plate thickness.
+dupont_slot_x0 = 30.8;
+dupont_slot_x1 = 47.5;
+dupont_slot_y0 = 21.2;
+dupont_slot_y1 = 28.8;
+dupont_slot_r  = 2.5;
+
 // Printed leaf springs: 1.2 mm thick (3 perimeters), 2 mm installed preload
 
 // Screw positions / pilot sizes
@@ -105,7 +123,7 @@ corner_xy = [[-6.0, -6.0], [82.1, -6.0], [-6.0, 42.6], [82.1, 42.6]];
 frame_screw_clear = 3.4;
 frame_screw_cb    = 5.8;
 frame_screw_cb_d  = 3.0;
-base_screw_pilot  = 2.7;
+base_screw_clear  = frame_screw_clear;
 x_pilot_d = 2.7;
 y_pilot_d = 2.7;
 
@@ -186,6 +204,10 @@ module frame() {
           corner_pads_2d();
         }
 
+    // large finger relief on the front long side, aligned with the base hole
+    translate([finger_x0, -margin - 1, -6])
+      cube([finger_x1 - finger_x0, margin + 1 + finger_y1, 9]);
+
     // frame -> base screws
     for (p = corner_xy) {
       translate([p[0], p[1], -6]) cylinder(h = 10, d = frame_screw_clear);
@@ -228,14 +250,32 @@ module base() {
         cube([outer_l - 2*wall, 2.35, 2]);
     }
 
-    // frame -> base pilots
+    // frame -> base clearance holes (screws anchor in the bottom plate)
     for (p = corner_xy)
-      translate([p[0], p[1], -15.1])
-        cylinder(h = 10.1, d = base_screw_pilot);
+      translate([p[0], p[1], -18])
+        cylinder(h = 14, d = base_screw_clear);
 
     // X push screw pilot in right wall
     translate([81.5, x_screw_y, x_screw_z]) rotate([0, 90, 0])
       cylinder(h = 7.2, d = x_pilot_d);
+  }
+}
+
+module bottom_plate() {
+  difference() {
+    translate([-margin, -margin, plate_z0])
+      cube([outer_l, outer_w, plate_t]);
+
+    for (p = corner_xy)
+      translate([p[0], p[1], plate_z0 - 1])
+        cylinder(h = plate_t + 2, d = plate_screw_pilot);
+
+    translate([0, 0, plate_z0 - 1])
+      linear_extrude(height = plate_t + 2)
+        translate([dupont_slot_x0, dupont_slot_y0])
+          rrect(dupont_slot_x1 - dupont_slot_x0,
+                dupont_slot_y1 - dupont_slot_y0,
+                dupont_slot_r);
   }
 }
 
@@ -373,6 +413,7 @@ module pcb_ghost() {
 
 module assembly() {
   color("dimgray") base();
+  color("darkslategray") bottom_plate();
   color("gray") x_carriage();
   color("lightgray") y_carriage();
   color("steelblue") slat_stack();
@@ -387,6 +428,7 @@ module selected() {
   if (part == "assembly") assembly();
   else if (part == "frame") translate([0, 0, 5]) frame();
   else if (part == "base") translate([0, 0, 17]) base();
+  else if (part == "bottom_plate") translate([0, 0, 21]) bottom_plate();
   else if (part == "x_carriage") translate([0, 0, 15]) x_carriage();
   else if (part == "y_carriage") translate([0, 0, 13]) y_carriage();
   else if (part == "slat1") translate([0, 0, 11]) slat1();
